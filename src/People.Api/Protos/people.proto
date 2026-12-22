@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package people.v1;
+option csharp_namespace = "People.V1";
+
+import "google/protobuf/empty.proto";
+
+service PeopleService {
+  rpc Create(CreatePersonRequest) returns (Person);
+  rpc Get(GetPersonRequest) returns (Person);
+  rpc List(ListPeopleRequest) returns (ListPeopleResponse);
+  // Replaces all editable fields of an existing person.
+  rpc Update(UpdatePersonRequest) returns (Person);
+  rpc Delete(DeletePersonRequest) returns (google.protobuf.Empty);
+}
+
+message Person {
+  int64 id = 1; // Assigned by the server.
+  string first_name = 2;
+  string last_name = 3;
+  string national_code = 4; // Ten digits, preserving leading zeros.
+  string birth_date = 5; // Gregorian date in YYYY-MM-DD format.
+}
+
+message CreatePersonRequest {
+  string first_name = 1;
+  string last_name = 2;
+  string national_code = 3;
+  string birth_date = 4;
+}
+
+message GetPersonRequest {
+  int64 id = 1;
+}
+
+message ListPeopleRequest {
+  int64 after_id = 1; // Exclusive. Start at zero.
+  int32 page_size = 2; // Zero selects the default (20). Maximum 100.
+}
+
+message ListPeopleResponse {
+  repeated Person people = 1;
+  int64 next_after_id = 2; // Zero when no further records exist.
+}
+
+message UpdatePersonRequest {
+  int64 id = 1;
+  string first_name = 2;
+  string last_name = 3;
+  string national_code = 4;
+  string birth_date = 5;
+}
+
+message DeletePersonRequest {
+  int64 id = 1;
+}
