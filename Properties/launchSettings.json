@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "Server": {
+      "commandName": "Project",
+      "launchBrowser": false
+    },
+    "Demo": {
+      "commandName": "Project",
+      "commandLineArgs": "--demo",
+      "launchBrowser": false
+    }
+  }
+}

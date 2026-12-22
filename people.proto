@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package people;
+option csharp_namespace = "SimpleCrud";
+
+import "google/protobuf/empty.proto";
+
+message Person {
+  int32 id = 1;
+  string first_name = 2;
+  string last_name = 3;
+  string national_code = 4;
+  string birth_date = 5; // YYYY-MM-DD
+}
+
+message PersonId {
+  int32 id = 1;
+}
+
+message PersonList {
+  repeated Person people = 1;
+}
+
+service People {
+  rpc Create(Person) returns (Person);
+  rpc Get(PersonId) returns (Person);
+  rpc List(google.protobuf.Empty) returns (PersonList);
+  rpc Update(Person) returns (Person);
+  rpc Delete(PersonId) returns (google.protobuf.Empty);
+}
