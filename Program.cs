@@ -4,6 +4,7 @@ using SimpleCrud;
 
 bool demo = args.Contains("--demo");
 var builder = WebApplication.CreateBuilder();
+builder.Services.AddControllers();
 builder.Services.AddGrpc();
 builder.Services.AddSingleton<PeopleService>();
 builder.WebHost.ConfigureKestrel(server =>
@@ -13,7 +14,8 @@ if (demo)
     builder.Logging.SetMinimumLevel(LogLevel.Warning);
 
 await using var app = builder.Build();
-app.MapGrpcService<PeopleService>();
+app.MapControllers();
+app.MapGrpcService<PeopleGrpcService>();
 
 if (demo)
 {

@@ -21,6 +21,11 @@ message PersonList {
   repeated Person people = 1;
 }
 
+message RpcError {
+  string code = 1;
+  string message = 2;
+}
+
 service People {
   rpc Create(Person) returns (Person);
   rpc Get(PersonId) returns (Person);

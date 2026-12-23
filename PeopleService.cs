@@ -4,13 +4,13 @@ using Grpc.Core;
 
 namespace SimpleCrud;
 
-public class PeopleService : People.PeopleBase
+public class PeopleService
 {
     private readonly List<Person> _people = new();
     private readonly object _lock = new();
     private int _nextId = 1;
 
-    public override Task<Person> Create(Person person, ServerCallContext context)
+    public Person Create(Person person)
     {
         lock (_lock)
         {
@@ -20,47 +20,47 @@ public class PeopleService : People.PeopleBase
             Validate(person);
             person.Id = _nextId++;
             _people.Add(person);
-            return Task.FromResult(person);
+            return person;
         }
     }
 
-    public override Task<Person> Get(PersonId request, ServerCallContext context)
+    public Person Get(PersonId request)
     {
         lock (_lock)
         {
             int index = FindIndex(request.Id);
-            return Task.FromResult(_people[index]);
+            return _people[index];
         }
     }
 
-    public override Task<PersonList> List(Empty request, ServerCallContext context)
+    public PersonList List(Empty request)
     {
         lock (_lock)
         {
             var result = new PersonList();
             result.People.AddRange(_people);
-            return Task.FromResult(result);
+            return result;
         }
     }
 
-    public override Task<Person> Update(Person person, ServerCallContext context)
+    public Person Update(Person person)
     {
         lock (_lock)
         {
             int index = FindIndex(person.Id);
             Validate(person);
             _people[index] = person;
-            return Task.FromResult(person);
+            return person;
         }
     }
 
-    public override Task<Empty> Delete(PersonId request, ServerCallContext context)
+    public Empty Delete(PersonId request)
     {
         lock (_lock)
         {
             int index = FindIndex(request.Id);
             _people.RemoveAt(index);
-            return Task.FromResult(new Empty());
+            return new Empty();
         }
     }
 
