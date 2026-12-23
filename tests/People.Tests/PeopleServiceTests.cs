@@ -1,3 +1,6 @@
+using System.Net;
+using Google.Protobuf;
+using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Builder;
@@ -189,6 +192,57 @@ public sealed class PeopleServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Controller_RoundTripsProtobufAndSharesRecordsWithGrpc()
+    {
+        using var http = CreateControllerClient();
+        var person = await PostAsync(http, "Create", NewPerson("۰۱۲۳۴۵۶۷۸۹").ToByteArray(), Person.Parser);
+        Assert.True(person.Id > 0);
+        Assert.Equal("0123456789", person.NationalCode);
+        var lookup = new GetPersonRequest { Id = person.Id };
+        Assert.Equal(person, await _client.GetAsync(lookup));
+        Assert.Equal(person, await PostAsync(http, "Get", lookup.ToByteArray(), Person.Parser));
+
+        var update = Replacement(person.Id, "9876543210");
+        var updated = await PostAsync(http, "Update", update.ToByteArray(), Person.Parser);
+        Assert.Equal(update.LastName, updated.LastName);
+        var page = await PostAsync(http, "List", [], ListPeopleResponse.Parser);
+        Assert.Equal(updated, Assert.Single(page.People));
+
+        var delete = new DeletePersonRequest { Id = person.Id };
+        await PostAsync(http, "Delete", delete.ToByteArray(), Empty.Parser);
+        await AssertErrorAsync(StatusCode.NotFound, _client.GetAsync(lookup));
+        var missing = await PostAsync(http, "Get", lookup.ToByteArray(), RpcError.Parser, HttpStatusCode.NotFound);
+        Assert.Equal("NotFound", missing.Code);
+    }
+
+    [Fact]
+    public async Task Controller_RejectsMalformedProtobufInvalidFieldsAndDuplicateCodes()
+    {
+        using var http = CreateControllerClient();
+        // Field 1 starts a varint that is missing its final byte.
+        var malformed = await PostAsync(http, "List", [0x08, 0x80], RpcError.Parser, HttpStatusCode.BadRequest);
+        Assert.Equal("InvalidArgument", malformed.Code);
+        var invalid = await PostAsync(http, "Create", NewPerson("abc").ToByteArray(),
+            RpcError.Parser, HttpStatusCode.BadRequest);
+        Assert.Equal("InvalidArgument", invalid.Code);
+
+        var original = await _client.CreateAsync(NewPerson());
+        var duplicate = await PostAsync(http, "Create", NewPerson().ToByteArray(),
+            RpcError.Parser, HttpStatusCode.Conflict);
+        Assert.Equal("AlreadyExists", duplicate.Code);
+        Assert.Equal(original, Assert.Single((await _client.ListAsync(new ListPeopleRequest())).People));
+    }
+
+    [Fact]
+    public async Task Controller_RejectsJson()
+    {
+        using var http = CreateControllerClient();
+        using var json = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+        using var response = await http.PostAsync("List", json);
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+    }
+
+    [Fact]
     public async Task LockedDatabase_ReportsUnavailableAndRecoversAfterUnlock()
     {
         using var connection = new SqliteConnection(ConnectionString);
@@ -196,6 +250,10 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         using (var transaction = connection.BeginTransaction(deferred: false))
         {
             await AssertErrorAsync(StatusCode.Unavailable, _client.CreateAsync(NewPerson()));
+            using var http = CreateControllerClient();
+            var busy = await PostAsync(http, "Create", NewPerson().ToByteArray(),
+                RpcError.Parser, HttpStatusCode.ServiceUnavailable);
+            Assert.Equal("Unavailable", busy.Code);
             transaction.Rollback();
         }
 
@@ -216,6 +274,31 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         var error = await AssertErrorAsync(StatusCode.Internal, _client.CreateAsync(NewPerson()));
         Assert.Equal("Unexpected server error.", error.Status.Detail);
         Assert.False(string.IsNullOrWhiteSpace(error.Trailers.GetValue("trace-id")));
+
+        using var http = CreateControllerClient();
+        var failure = await PostAsync(http, "Create", NewPerson().ToByteArray(),
+            RpcError.Parser, HttpStatusCode.InternalServerError);
+        Assert.Equal("Internal", failure.Code);
+        Assert.Equal(error.Status.Detail, failure.Message);
+        Assert.False(string.IsNullOrWhiteSpace(failure.TraceId));
+    }
+
+    private HttpClient CreateControllerClient() => new()
+    {
+        BaseAddress = new Uri(new Uri(_app.Urls.Single()), "/rpc/people/"),
+        DefaultRequestVersion = HttpVersion.Version20,
+        DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact
+    };
+
+    private static async Task<T> PostAsync<T>(HttpClient http, string action, byte[] payload,
+        MessageParser<T> parser, HttpStatusCode expected = HttpStatusCode.OK) where T : IMessage<T>
+    {
+        using var content = new ByteArrayContent(payload);
+        content.Headers.ContentType = new("application/protobuf");
+        using var response = await http.PostAsync(action, content);
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal("application/protobuf", response.Content.Headers.ContentType?.MediaType);
+        return parser.ParseFrom(await response.Content.ReadAsByteArrayAsync());
     }
 
     private static CreatePersonRequest NewPerson(string code = "0123456789") => new()

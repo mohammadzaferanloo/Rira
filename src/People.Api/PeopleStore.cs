@@ -3,7 +3,7 @@ using People.V1;
 
 namespace People.Api;
 
-internal sealed class PeopleStore(string connectionString)
+public sealed class PeopleStore(string connectionString)
 {
     private const string Columns = "id, first_name, last_name, national_code, birth_date";
 

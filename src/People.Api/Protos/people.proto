@@ -54,3 +54,9 @@ message UpdatePersonRequest {
 message DeletePersonRequest {
   int64 id = 1;
 }
+
+message RpcError {
+  string code = 1;
+  string message = 2;
+  string trace_id = 3;
+}

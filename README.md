@@ -1,6 +1,6 @@
-# سرویس مدیریت اشخاص با gRPC
+# مدیریت اشخاص با کنترلر ASP.NET Core و Protocol Buffers
 
-این سرویس اطلاعات اشخاص را با پنج فراخوانی gRPC روی HTTP/2 مدیریت می‌کند. [قرارداد سرویس](src/People.Api/Protos/people.proto) با Protocol Buffers تعریف شده است و هنگام ساخت پروژه، کد کلاینت و سرور از همان فایل تولید می‌شود. داده‌ها در SQLite می‌مانند و برای اجرا به نصب سرویس پایگاه داده نیازی نیست.
+[کنترلر اشخاص](src/People.Api/Controllers/PeopleController.cs) پنج عملیات روی HTTP/2 با پیام‌های باینری Protobuf ارائه می‌کند. [ورودی gRPC](src/People.Api/PeopleEndpoint.cs) نیز برای کلاینت‌های قبلی در دسترس است. هر دو از [قرارداد یکسان](src/People.Api/Protos/people.proto)، [منطق مشترک](src/People.Api/PeopleOperations.cs) و یک پایگاه SQLite استفاده می‌کنند.
 
 ## اجرا و آزمون
 
@@ -15,7 +15,35 @@ dotnet run --project src/People.Api --configuration Release
 
 [آزمون‌های یکپارچه](tests/People.Tests/PeopleServiceTests.cs) با یک سرور واقعی Kestrel، کلاینت gRPC و فایل موقت جداگانه برای هر آزمون اجرا می‌شوند. سناریوها شامل چرخهٔ کامل CRUD، صفحه‌بندی پس از حذف، اعتبارسنجی، ثبت هم‌زمان کد تکراری، ماندگاری پس از راه‌اندازی مجدد، قفل پایگاه و خطای داخلی هستند.
 
-## نمونهٔ فراخوانی
+## فراخوانی کنترلر
+
+همهٔ اکشن‌ها به روش `POST` در مسیر `/rpc/people/[action]` ارائه می‌شوند. کلاینت باید روی HTTP/2، پیام باینری Protobuf را مستقیماً با نوع محتوای `application/protobuf` ارسال کند. اندازهٔ بدنهٔ درخواست حداکثر ۶۴ کیلوبایت است. [آزمون کنترلر](tests/People.Tests/PeopleServiceTests.cs) نمونهٔ قابل اجرای فراخوانی هر پنج عملیات با `HttpClient` را دارد.
+
+| مسیر | پیام ورودی | پاسخ موفق |
+| --- | --- | --- |
+| `/rpc/people/Create` | `CreatePersonRequest` | `Person` |
+| `/rpc/people/Get` | `GetPersonRequest` | `Person` |
+| `/rpc/people/List` | `ListPeopleRequest` | `ListPeopleResponse` |
+| `/rpc/people/Update` | `UpdatePersonRequest` | `Person` |
+| `/rpc/people/Delete` | `DeletePersonRequest` | `google.protobuf.Empty` |
+
+برای نمونه، اگر `http` یک `HttpClient` با HTTP/2 و سیاست `RequestVersionExact` باشد، برای خواندن شخص شمارهٔ ۱ از کد زیر استفاده کنید. در این مثال فضای نام‌های `Google.Protobuf` و `People.V1` وارد شده‌اند.
+
+```csharp
+var request = new GetPersonRequest { Id = 1 };
+using var body = new ByteArrayContent(request.ToByteArray());
+body.Headers.ContentType = new("application/protobuf");
+using var response = await http.PostAsync("http://127.0.0.1:50051/rpc/people/Get", body);
+var bytes = await response.Content.ReadAsByteArrayAsync();
+if (response.IsSuccessStatusCode)
+    Console.WriteLine(Person.Parser.ParseFrom(bytes).FirstName);
+else if (response.Content.Headers.ContentType?.MediaType == "application/protobuf")
+    Console.WriteLine(RpcError.Parser.ParseFrom(bytes).Code);
+else
+    Console.WriteLine(response.StatusCode);
+```
+
+## فراخوانی مستقیم gRPC
 
 در ترمینال دوم و از ریشهٔ مخزن، با [grpcurl](https://github.com/fullstorydev/grpcurl) می‌توانید مراحل زیر را اجرا کنید. JSON در این مثال‌ها ورودی ابزار است. پیام‌ها روی شبکه با Protobuf ردوبدل می‌شوند.
 
@@ -62,16 +90,16 @@ grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"
 
 ## در صورت خطا چه کنیم؟
 
-[مدیریت خطا](src/People.Api/ErrorInterceptor.cs) وضعیت‌های قابل تشخیص gRPC را برمی‌گرداند. کلاینت می‌تواند بر اساس کد وضعیت تصمیم بگیرد و به متن پیام وابسته نباشد.
+[PeopleOperations](src/People.Api/PeopleOperations.cs) ورودی‌ها را بررسی و خطاهای SQLite را مدیریت می‌کند. کنترلر داخل `try/catch` پیام خراب و خطاهای عملیات را به `RpcError` باینری تبدیل می‌کند. کد، پیام و در خطای داخلی شناسهٔ پیگیری در پاسخ قرار دارند. ارسال JSON به کنترلر با وضعیت ۴۱۵ رد می‌شود. کلاینت gRPC همچنان کد وضعیت را در `RpcException` دریافت می‌کند.
 
-| کد gRPC | وضعیت | اقدام پیشنهادی کلاینت |
+| کد خطا | وضعیت | اقدام پیشنهادی کلاینت |
 | --- | --- | --- |
-| `InvalidArgument` | فیلد، شناسه یا صفحه‌بندی نامعتبر | ورودی مشخص‌شده در پیام را اصلاح کنید. |
-| `NotFound` | شخص پیدا نشد | شناسه را بررسی یا فهرست را به‌روز کنید. |
-| `AlreadyExists` | کد ملی تکراری | رکورد موجود را بررسی کنید. درخواست مشابه را تکرار نکنید. |
-| `Unavailable` | پایگاه داده پس از مهلت انتظار همچنان قفل است | برای خواندن، تعداد محدودی تلاش با فاصلهٔ افزایشی و کمی تأخیر تصادفی در نظر بگیرید. |
+| `InvalidArgument` | ۴۰۰، پیام، فیلد، شناسه یا صفحه‌بندی نامعتبر | ورودی مشخص‌شده در پیام را اصلاح کنید. |
+| `NotFound` | ۴۰۴، شخص پیدا نشد | شناسه را بررسی یا فهرست را به‌روز کنید. |
+| `AlreadyExists` | ۴۰۹، کد ملی تکراری | رکورد موجود را بررسی کنید. درخواست مشابه را تکرار نکنید. |
+| `Unavailable` | ۵۰۳، پایگاه داده پس از مهلت انتظار همچنان قفل است | برای خواندن، تعداد محدودی تلاش با فاصلهٔ افزایشی و کمی تأخیر تصادفی در نظر بگیرید. |
 | `Cancelled` یا `DeadlineExceeded` | لغو درخواست یا پایان مهلت | برای نوشتن، ابتدا نتیجه را از سرور بررسی کنید. |
-| `Internal` | خطای پیش‌بینی‌نشده | مقدار `trace-id` را از متادیتای انتهای پاسخ برای پیگیری در گزارش سرور نگه دارید. |
+| `Internal` | ۵۰۰، خطای پیش‌بینی‌نشدهٔ ذخیره‌سازی | برای پیگیری، `trace_id` پیام کنترلر یا `trace-id` متادیتای انتهای پاسخ gRPC را نگه دارید. |
 
 **اگر پاسخ ثبت به دست کلاینت نرسید چه می‌شود؟** ممکن است تغییر در SQLite ثبت شده باشد. درایور SQLite عملیات را هم‌زمان اجرا می‌کند و لغو تماس پس از شروع نوشتن تضمینی برای بازگرداندن تغییر نیست. برای نمونه، پس از قطع ارتباط در `Update`، با `Get` نتیجه را بررسی کنید. برای پشتیبانی از تکرار مطمئن `Create` در نسخهٔ عملیاتی می‌توان کلید یکتای درخواست و نتیجه را در همان تراکنش ذخیره کرد تا ارسال مجدد همان پاسخ را برگرداند. این نسخه نوشتن را خودکار تکرار نمی‌کند.
 
@@ -79,6 +107,7 @@ grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"
 
 ## منابع
 
+- [کنترلرها در ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/web-api/?view=aspnetcore-10.0) و [نوع محتوای Protobuf](https://protobuf.dev/reference/protobuf/mime-types/)
 - [تعریف پیام‌ها در proto3](https://protobuf.dev/programming-guides/proto3/) و [راه‌اندازی gRPC با ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/grpc/aspnetcore?view=aspnetcore-10.0)
 - [کدهای وضعیت gRPC](https://grpc.io/docs/guides/status-codes/)، [مهلت تماس](https://grpc.io/docs/guides/deadlines/) و [سیاست تکرار](https://grpc.io/docs/guides/retry/)
 - [مدیریت خطا در Microsoft.Data.Sqlite](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/database-errors)، [محدودیت اجرای ناهم‌زمان](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/async)، [کدهای خطای SQLite](https://www.sqlite.org/rescode.html) و [دستور RETURNING](https://sqlite.org/lang_returning.html)
