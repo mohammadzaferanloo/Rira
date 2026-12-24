@@ -4,31 +4,42 @@ using People.V1;
 
 namespace People.Api;
 
-internal sealed class PeopleEndpoint(PeopleOperations people) : PeopleService.PeopleServiceBase
+internal sealed class PeopleEndpoint(PeopleRpc people, ILogger<PeopleEndpoint> logger) : PeopleService.PeopleServiceBase
 {
     public override Task<Person> Create(CreatePersonRequest request, ServerCallContext context) =>
-        Call(context, () => people.Create(request));
+        Call(context, token => people.CreateAsync(request, token));
 
     public override Task<Person> Get(GetPersonRequest request, ServerCallContext context) =>
-        Call(context, () => people.Get(request));
+        Call(context, token => people.GetAsync(request, token));
 
     public override Task<ListPeopleResponse> List(ListPeopleRequest request, ServerCallContext context) =>
-        Call(context, () => people.List(request));
+        Call(context, token => people.ListAsync(request, token));
 
     public override Task<Person> Update(UpdatePersonRequest request, ServerCallContext context) =>
-        Call(context, () => people.Update(request));
+        Call(context, token => people.UpdateAsync(request, token));
 
     public override Task<Empty> Delete(DeletePersonRequest request, ServerCallContext context) =>
-        Call(context, () => people.Delete(request));
+        Call(context, token => people.DeleteAsync(request, token));
 
-    private static Task<T> Call<T>(ServerCallContext context, Func<T> operation)
+    private async Task<T> Call<T>(ServerCallContext context, Func<CancellationToken, Task<T>> operation)
     {
-        if (context.CancellationToken.IsCancellationRequested)
+        try
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+            return await operation(context.CancellationToken);
+        }
+        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
         {
             var status = context.Deadline <= DateTime.UtcNow ? StatusCode.DeadlineExceeded : StatusCode.Cancelled;
             throw new RpcException(new Status(status, "Call cancelled or deadline exceeded."));
         }
-
-        return Task.FromResult(operation());
+        catch (Exception ex)
+        {
+            var error = RpcFailure.From(ex, logger);
+            var trailers = new Metadata();
+            if (error.TraceId is not null)
+                trailers.Add("trace-id", error.TraceId);
+            throw new RpcException(new Status(error.Code, error.Message), trailers);
+        }
     }
 }

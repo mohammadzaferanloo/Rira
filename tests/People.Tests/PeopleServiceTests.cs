@@ -4,36 +4,39 @@ using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.Data.Sqlite;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
+using People.Application;
+using People.Infrastructure;
 using People.V1;
 using Xunit;
 
 namespace People.Tests;
 
-public sealed class PeopleServiceTests : IAsyncLifetime
+public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixture<SqlServerFixture>, IAsyncLifetime
 {
-    private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("people-tests-");
     private WebApplication _app = null!;
     private GrpcChannel _channel = null!;
     private PeopleService.PeopleServiceClient _client = null!;
 
-    private string ConnectionString => new SqliteConnectionStringBuilder
-    {
-        DataSource = Path.Combine(_directory.FullName, "people.db"),
-        Pooling = false,
-        DefaultTimeout = 1
-    }.ToString();
-
     public async Task InitializeAsync()
+    {
+        await StartServerAsync(database.ConnectionString);
+        await database.ExecuteAsync("DELETE FROM dbo.People");
+    }
+
+    private async Task StartServerAsync(string connectionString)
     {
         _app = Api.Program.BuildApp([
             "--urls", "http://127.0.0.1:0",
-            "--ConnectionStrings:People", ConnectionString
+            "--ConnectionStrings:People", connectionString
         ]);
         await _app.StartAsync();
         _channel = GrpcChannel.ForAddress(_app.Urls.Single());
         _client = new PeopleService.PeopleServiceClient(_channel);
     }
+
+    public Task DisposeAsync() => StopServerAsync();
 
     private async Task StopServerAsync()
     {
@@ -42,13 +45,7 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         await _app.DisposeAsync();
     }
 
-    public async Task DisposeAsync()
-    {
-        await StopServerAsync();
-        _directory.Delete(recursive: true);
-    }
-
-    [Fact]
+    [SqlServerFact]
     public async Task CreateGetUpdateDelete_RoundTripsNormalizedFields()
     {
         var request = NewPerson("۰۱۲۳۴۵۶۷۸۹");
@@ -80,7 +77,7 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         Assert.Empty((await _client.ListAsync(new ListPeopleRequest())).People);
     }
 
-    [Fact]
+    [SqlServerFact]
     public async Task List_ContinuesAfterDeletedCursorWithoutSkippingRows()
     {
         var first = await _client.CreateAsync(NewPerson("0000000001"));
@@ -97,7 +94,7 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         Assert.Equal(0, last.NextAfterId);
     }
 
-    [Theory]
+    [SqlServerTheory]
     [InlineData(" ", "Doe", "0123456789", "2000-02-29")]
     [InlineData("Sam", "", "0123456789", "2000-02-29")]
     [InlineData("S\0am", "Doe", "0123456789", "2000-02-29")]
@@ -119,7 +116,7 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         Assert.Empty((await _client.ListAsync(new ListPeopleRequest())).People);
     }
 
-    [Fact]
+    [SqlServerFact]
     public async Task InvalidUpdate_LeavesOriginalRecordUnchanged()
     {
         var original = await _client.CreateAsync(NewPerson());
@@ -129,7 +126,7 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         Assert.Equal(original, await _client.GetAsync(new GetPersonRequest { Id = original.Id }));
     }
 
-    [Theory]
+    [SqlServerTheory]
     [InlineData(-1, StatusCode.InvalidArgument)]
     [InlineData(0, StatusCode.InvalidArgument)]
     [InlineData(42, StatusCode.NotFound)]
@@ -140,7 +137,7 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         await AssertErrorAsync(expected, _client.DeleteAsync(new DeletePersonRequest { Id = id }));
     }
 
-    [Theory]
+    [SqlServerTheory]
     [InlineData(-1, 0)]
     [InlineData(101, 0)]
     [InlineData(10, -1)]
@@ -150,7 +147,7 @@ public sealed class PeopleServiceTests : IAsyncLifetime
             _client.ListAsync(new ListPeopleRequest { PageSize = size, AfterId = afterId }));
     }
 
-    [Fact]
+    [SqlServerFact]
     public async Task DuplicateNationalCode_RejectsCreateAndUpdateWithoutChangingEitherPerson()
     {
         var first = await _client.CreateAsync(NewPerson("0123456789"));
@@ -160,7 +157,7 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         Assert.Equal(new[] { first, second }, (await _client.ListAsync(new ListPeopleRequest())).People);
     }
 
-    [Fact]
+    [SqlServerFact]
     public async Task ConcurrentCreates_WithSameNationalCode_InsertExactlyOnePerson()
     {
         async Task<StatusCode> TryCreateAsync()
@@ -182,16 +179,47 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         Assert.Single((await _client.ListAsync(new ListPeopleRequest())).People);
     }
 
-    [Fact]
+    [SqlServerFact]
+    public async Task ReadModel_LeavesChangeTrackerEmpty()
+    {
+        var created = await _client.CreateAsync(NewPerson());
+        await using var scope = _app.Services.CreateAsyncScope();
+        var reader = scope.ServiceProvider.GetRequiredService<IPeopleReader>();
+        var db = scope.ServiceProvider.GetRequiredService<PeopleDbContext>();
+
+        var row = await reader.GetAsync(created.Id, CancellationToken.None);
+        Assert.NotNull(row);
+        Assert.Equal(created.NationalCode, row.NationalCode);
+        Assert.Equal(row, Assert.Single(await reader.ListAsync(0, 20, CancellationToken.None)));
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [SqlServerFact]
+    public async Task StaleAggregate_CannotReplaceNewerCommittedChanges()
+    {
+        var created = await _client.CreateAsync(NewPerson());
+        await using var scope = _app.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IPersonRepository>();
+        var stale = await repository.FindAsync(created.Id, CancellationToken.None);
+        Assert.NotNull(stale);
+
+        var latest = await _client.UpdateAsync(Replacement(created.Id, "9876543210"));
+        stale.Update("Old", "Name", "1111111111", new DateOnly(1990, 1, 1), new DateOnly(2020, 1, 1));
+        await Assert.ThrowsAsync<ConcurrentChangeException>(() => repository.SaveChangesAsync(CancellationToken.None));
+
+        Assert.Equal(latest, await _client.GetAsync(new GetPersonRequest { Id = created.Id }));
+    }
+
+    [SqlServerFact]
     public async Task CreatedPerson_SurvivesServerRestart()
     {
         var created = await _client.CreateAsync(NewPerson());
         await StopServerAsync();
-        await InitializeAsync();
+        await StartServerAsync(database.ConnectionString);
         Assert.Equal(created, await _client.GetAsync(new GetPersonRequest { Id = created.Id }));
     }
 
-    [Fact]
+    [SqlServerFact]
     public async Task Controller_RoundTripsProtobufAndSharesRecordsWithGrpc()
     {
         using var http = CreateControllerClient();
@@ -215,7 +243,7 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         Assert.Equal("NotFound", missing.Code);
     }
 
-    [Fact]
+    [SqlServerFact]
     public async Task Controller_RejectsMalformedProtobufInvalidFieldsAndDuplicateCodes()
     {
         using var http = CreateControllerClient();
@@ -233,7 +261,7 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         Assert.Equal(original, Assert.Single((await _client.ListAsync(new ListPeopleRequest())).People));
     }
 
-    [Fact]
+    [SqlServerFact]
     public async Task Controller_RejectsJson()
     {
         using var http = CreateControllerClient();
@@ -242,19 +270,28 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
     }
 
-    [Fact]
+    [SqlServerFact]
     public async Task LockedDatabase_ReportsUnavailableAndRecoversAfterUnlock()
     {
-        using var connection = new SqliteConnection(ConnectionString);
-        connection.Open();
-        using (var transaction = connection.BeginTransaction(deferred: false))
+        await StopServerAsync();
+        var shortTimeout = new SqlConnectionStringBuilder(database.ConnectionString) { CommandTimeout = 2 };
+        await StartServerAsync(shortTimeout.ConnectionString);
+
+        await using var connection = new SqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using (var transaction = (SqlTransaction)await connection.BeginTransactionAsync())
         {
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "SELECT COUNT_BIG(*) FROM dbo.People WITH (TABLOCKX, HOLDLOCK)";
+            await command.ExecuteScalarAsync();
+
             await AssertErrorAsync(StatusCode.Unavailable, _client.CreateAsync(NewPerson()));
             using var http = CreateControllerClient();
             var busy = await PostAsync(http, "Create", NewPerson().ToByteArray(),
                 RpcError.Parser, HttpStatusCode.ServiceUnavailable);
             Assert.Equal("Unavailable", busy.Code);
-            transaction.Rollback();
+            await transaction.RollbackAsync();
         }
 
         Assert.Empty((await _client.ListAsync(new ListPeopleRequest())).People);
@@ -262,25 +299,27 @@ public sealed class PeopleServiceTests : IAsyncLifetime
         Assert.True(created.Id > 0);
     }
 
-    [Fact]
+    [SqlServerFact]
     public async Task UnexpectedDatabaseError_ReturnsOnlyGenericDetailAndTraceId()
     {
-        using var connection = new SqliteConnection(ConnectionString);
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = "ALTER TABLE people RENAME TO offline;";
-        command.ExecuteNonQuery();
+        await database.ExecuteAsync("EXEC sp_rename N'dbo.People', N'PeopleOffline'");
+        try
+        {
+            var error = await AssertErrorAsync(StatusCode.Internal, _client.CreateAsync(NewPerson()));
+            Assert.Equal("Unexpected server error.", error.Status.Detail);
+            Assert.False(string.IsNullOrWhiteSpace(error.Trailers.GetValue("trace-id")));
 
-        var error = await AssertErrorAsync(StatusCode.Internal, _client.CreateAsync(NewPerson()));
-        Assert.Equal("Unexpected server error.", error.Status.Detail);
-        Assert.False(string.IsNullOrWhiteSpace(error.Trailers.GetValue("trace-id")));
-
-        using var http = CreateControllerClient();
-        var failure = await PostAsync(http, "Create", NewPerson().ToByteArray(),
-            RpcError.Parser, HttpStatusCode.InternalServerError);
-        Assert.Equal("Internal", failure.Code);
-        Assert.Equal(error.Status.Detail, failure.Message);
-        Assert.False(string.IsNullOrWhiteSpace(failure.TraceId));
+            using var http = CreateControllerClient();
+            var failure = await PostAsync(http, "Create", NewPerson().ToByteArray(),
+                RpcError.Parser, HttpStatusCode.InternalServerError);
+            Assert.Equal("Internal", failure.Code);
+            Assert.Equal(error.Status.Detail, failure.Message);
+            Assert.False(string.IsNullOrWhiteSpace(failure.TraceId));
+        }
+        finally
+        {
+            await database.ExecuteAsync("EXEC sp_rename N'dbo.PeopleOffline', N'People'");
+        }
     }
 
     private HttpClient CreateControllerClient() => new()

@@ -1,19 +1,72 @@
-# مدیریت اشخاص با کنترلر ASP.NET Core و Protocol Buffers
+# مدیریت اشخاص با Clean Architecture، CQRS و SQL Server
 
-[کنترلر اشخاص](src/People.Api/Controllers/PeopleController.cs) پنج عملیات روی HTTP/2 با پیام‌های باینری Protobuf ارائه می‌کند. [ورودی gRPC](src/People.Api/PeopleEndpoint.cs) نیز برای کلاینت‌های قبلی در دسترس است. هر دو از [قرارداد یکسان](src/People.Api/Protos/people.proto)، [منطق مشترک](src/People.Api/PeopleOperations.cs) و یک پایگاه SQLite استفاده می‌کنند.
+این سرویس با .NET 10، مدل دامنهٔ DDD و EF Core ساخته شده است. [کنترلر ASP.NET Core](src/People.Api/Controllers/PeopleController.cs) و [سرویس gRPC](src/People.Api/PeopleEndpoint.cs) پنج عملیات ایجاد، دریافت، فهرست، ویرایش و حذف را با [پیام‌های Protobuf](src/People.Api/Protos/people.proto) روی HTTP/2 ارائه می‌کنند. هر دو از یک پایگاه SQL Server استفاده می‌کنند.
 
-## اجرا و آزمون
+نسخهٔ آموزشی با داده‌های موقت در شاخهٔ [simple](https://github.com/mohammadzaferanloo/Rira/tree/simple) قرار دارد.
 
-پس از نصب [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)، دستورهای زیر را در ریشهٔ مخزن اجرا کنید.
+## اجرای محلی
+
+پیش‌نیازها [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) و دسترسی به SQL Server هستند. در ویندوز، تنظیم پیش‌فرض به `(localdb)\MSSQLLocalDB` با حساب ویندوز متصل می‌شود. از ریشهٔ مخزن اجرا کنید.
+
+```sh
+dotnet restore Rira.slnx
+dotnet run --project src/People.Api --configuration Release --no-launch-profile
+```
+
+سرویس روی `127.0.0.1:50051` گوش می‌دهد. اولین اجرا در صورت داشتن مجوز لازم، دیتابیس `RiraPeople` و جدول `dbo.People` را با [مهاجرت‌ها](src/People.Infrastructure/Migrations) ایجاد می‌کند. انتقال داده‌های قدیمی از SQLite در این مهاجرت انجام نمی‌شود.
+
+برای استفاده از نمونهٔ محلی SQL Server با حساب ویندوز، پیش از اجرا در PowerShell متغیر زیر را تنظیم کنید.
+
+```powershell
+$env:ConnectionStrings__People = 'Server=localhost;Database=RiraPeople;Integrated Security=True;Encrypt=True;TrustServerCertificate=True'
+```
+
+در سیستم‌های دیگر، `ConnectionStrings__People` را با رشتهٔ اتصال همان سرور از طریق تنظیمات محیط یا مخزن اسرار تأمین کنید. تنظیم اعتماد به گواهی محلی صرفاً برای توسعه است.
+
+### مدیریت مهاجرت در استقرار
+
+برای استقرار کنترل‌شده، ابتدا اسکریپت زیر را تولید و بررسی کنید، آن را به کمک حساب مجاز روی پایگاه هدف اجرا کنید و برنامه را با `Database__ApplyMigrations=false` راه‌اندازی کنید. در این حالت حساب برنامه نیازی به اجرای مهاجرت در شروع کار ندارد.
+
+```sh
+dotnet tool restore
+dotnet ef migrations script --idempotent --project src/People.Infrastructure --startup-project src/People.Api --output people.sql
+```
+
+## معماری و مسیر درخواست
+
+جهت پیکان‌ها وابستگی پروژه‌ها در زمان ساخت را نشان می‌دهد.
+
+```mermaid
+flowchart LR
+    Api[People.Api] --> App[People.Application]
+    Api -->|DI| Infra[People.Infrastructure]
+    App --> Domain[People.Domain]
+    Infra --> App
+    Infra --> Domain
+```
+
+| لایه | مسئولیت |
+| --- | --- |
+| [Domain](src/People.Domain) | ریشهٔ تجمیع `Person` و شیء مقداری `NationalCode` قواعد ثبت و ویرایش را حفظ می‌کنند. |
+| [Application](src/People.Application) | هر مورد کاربرد یک پیام و یک Handler دارد. [قراردادهای دسترسی به داده](src/People.Application/Ports.cs) در این لایه هستند. |
+| [Infrastructure](src/People.Infrastructure) | پیاده‌سازی قراردادهای خواندن و نوشتن، نگاشت EF Core، مهاجرت و تبدیل خطاهای SQL Server را انجام می‌دهد. |
+| [Api](src/People.Api) | ورودی شبکه، تبدیل Protobuf، مدیریت وضعیت پاسخ و ثبت وابستگی‌ها در [Program.cs](src/People.Api/Program.cs) را بر عهده دارد. |
+
+**مسیر نوشتن** در [PeopleRpc](src/People.Api/PeopleRpc.cs) یک پیام `CreatePersonCommand`، `UpdatePersonCommand` یا `DeletePersonCommand` ساخته می‌شود. [هندلرهای فرمان](src/People.Application/Commands) روی مدل دامنه کار می‌کنند. [مخزن](src/People.Infrastructure/SqlPersonRepository.cs) تغییرات را در یک `SaveChangesAsync` ذخیره می‌کند. در ایجاد و ویرایش، نتیجهٔ ذخیره‌شده برای سازگاری با قرارداد به کلاینت بازمی‌گردد.
+
+**مسیر خواندن** در [هندلرهای پرس‌وجو](src/People.Application/Queries) درخواست `GetPersonQuery` یا `ListPeopleQuery` به `IPeopleReader` می‌رسد. [خوانندهٔ SQL](src/People.Infrastructure/SqlPeopleReader.cs) داده‌ها را با `AsNoTracking` به `PersonDto` تبدیل می‌کند. برای صفحه‌بندی تنها یک ردیف بیشتر از اندازهٔ صفحه خوانده می‌شود تا وجود صفحهٔ بعد مشخص شود.
+
+برای این CRUD، جداسازی خواندن و نوشتن در سطح مدل و مسیر اجرا انجام شده است. هر دو مسیر به یک دیتابیس وصل می‌شوند و Handlerها مستقیماً با تزریق وابستگی فراخوانی می‌شوند.
+
+## آزمون‌ها
 
 ```sh
 dotnet test Rira.slnx --configuration Release
-dotnet run --project src/People.Api --configuration Release
 ```
 
-سرور به‌صورت پیش‌فرض روی `127.0.0.1:50051` گوش می‌دهد. در اجرای بالا، فایل `src/People.Api/people.db` و جدول اشخاص خودکار ساخته می‌شوند. مسیر و زمان انتظار پایگاه داده را می‌توان با متغیر محیطی `ConnectionStrings__People` تغییر داد.
+آزمون‌های [دامنه](tests/People.Tests/DomainTests.cs)، [کاربرد](tests/People.Tests/ApplicationTests.cs) و [معماری](tests/People.Tests/ArchitectureTests.cs) به SQL Server نیاز ندارند. [آزمون‌های یکپارچه](tests/People.Tests/PeopleServiceTests.cs) از Kestrel، کنترلر، کلاینت gRPC و SQL Server واقعی استفاده می‌کنند. [فیکسچر آزمون](tests/People.Tests/SqlServerFixture.cs) پایگاهی با نام یکتای `RiraTests_<guid>` می‌سازد و پس از پایان آن را حذف می‌کند. حساب آزمون باید مجوز ساخت و حذف پایگاه آزمایشی را داشته باشد.
 
-[آزمون‌های یکپارچه](tests/People.Tests/PeopleServiceTests.cs) با یک سرور واقعی Kestrel، کلاینت gRPC و فایل موقت جداگانه برای هر آزمون اجرا می‌شوند. سناریوها شامل چرخهٔ کامل CRUD، صفحه‌بندی پس از حذف، اعتبارسنجی، ثبت هم‌زمان کد تکراری، ماندگاری پس از راه‌اندازی مجدد، قفل پایگاه و خطای داخلی هستند.
+پیش‌فرض آزمون در ویندوز LocalDB است. برای انتخاب سرور دیگر، رشتهٔ اتصال آزمون را در `RIRA_TEST_SQLSERVER` قرار دهید. در سیستم‌های غیر ویندوزی بدون این متغیر، آزمون‌های یکپارچه با وضعیت Skipped گزارش می‌شوند. [CI](.github/workflows/test.yml) روی ویندوز، هم تطابق مدل با مهاجرت و هم مجموعهٔ کامل آزمون‌ها را بررسی می‌کند.
 
 ## فراخوانی کنترلر
 
@@ -83,25 +136,26 @@ grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"
 - **نام و نام خانوادگی** پس از حذف فاصله‌های ابتدا و انتها، هرکدام باید بین ۱ تا ۱۰۰ نویسه و بدون نویسهٔ کنترلی باشند.
 - **کد ملی** رشته‌ای ده‌رقمی است. رقم‌های فارسی و عربی به لاتین تبدیل می‌شوند و صفر ابتدایی حفظ می‌شود. کنترل فعلی شامل قالب و یکتایی است. بررسی رقم کنترلی و استعلام هویت در این نمونه انجام نمی‌شود.
 - **تاریخ تولد** یک تاریخ میلادی معتبر با قالب `yyyy-MM-dd` است. با `DateOnly` بررسی می‌شود و حداکثر می‌تواند امروز بر مبنای UTC باشد.
-- **ویرایش** هر چهار فیلد قابل تغییر را با هم جایگزین می‌کند. در دو ویرایش هم‌زمان، آخرین نوشتن موفق باقی می‌ماند. برای جلوگیری از بازنویسی تغییرات کاربر دیگر می‌توان نسخهٔ رکورد را به شرط ویرایش اضافه کرد.
+- **ویرایش** هر چهار فیلد قابل تغییر را با هم جایگزین می‌کند. ستون `rowversion` تغییر هم‌زمان یک ردیف بین بارگذاری و ذخیرهٔ همان فرمان را تشخیص می‌دهد. نسخه در پیام کلاینت وجود ندارد، بنابراین قدیمی بودن داده‌ای که پیش از شروع درخواست ویرایش در کلاینت بوده قابل تشخیص نیست.
 - **فهرست** به ترتیب صعودی شناسه است. اندازهٔ صفحه پیش‌فرض ۲۰ و سقف آن ۱۰۰ است. برای ادامه، مقدار `nextAfterId` را در `afterId` بفرستید. صفر یا نبود این فیلد در خروجی JSON یعنی صفحهٔ دیگری وجود ندارد.
 
-[لایهٔ ذخیره‌سازی](src/People.Api/PeopleStore.cs) مقادیر ورودی را با پارامتر به SQLite می‌دهد. هر تغییر با یک دستور اتمیک انجام می‌شود. قید `UNIQUE` روی کد ملی باعث می‌شود اگر دو درخواست هم‌زمان برسند، فقط یکی موفق شود. درج و ویرایش با `RETURNING` همان ردیف تغییرکرده را برمی‌گردانند.
+[نگاشت جدول](src/People.Infrastructure/PeopleDbContext.cs) برای نام‌ها از `nvarchar(100)`، برای کد ملی از `char(10)` و برای تاریخ تولد از `date` استفاده می‌کند. نمایهٔ یکتا روی کد ملی نرمال‌شده باعث می‌شود از بین درخواست‌های هم‌زمان با کد یکسان، تنها یکی ثبت شود.
 
 ## در صورت خطا چه کنیم؟
 
-[PeopleOperations](src/People.Api/PeopleOperations.cs) ورودی‌ها را بررسی و خطاهای SQLite را مدیریت می‌کند. کنترلر داخل `try/catch` پیام خراب و خطاهای عملیات را به `RpcError` باینری تبدیل می‌کند. کد، پیام و در خطای داخلی شناسهٔ پیگیری در پاسخ قرار دارند. ارسال JSON به کنترلر با وضعیت ۴۱۵ رد می‌شود. کلاینت gRPC همچنان کد وضعیت را در `RpcException` دریافت می‌کند.
+[زیرساخت](src/People.Infrastructure/SqlExecution.cs) خطاهای شناخته‌شدهٔ SQL Server را به خطاهای لایهٔ کاربرد تبدیل می‌کند. کنترلر و سرویس gRPC با `try/catch` و [یک نگاشت مشترک](src/People.Api/RpcFailure.cs) به این خطاها پاسخ می‌دهند. کنترلر پیام باینری `RpcError` برمی‌گرداند. ارسال JSON به کنترلر با وضعیت ۴۱۵ رد می‌شود. کلاینت gRPC کد وضعیت را در `RpcException` دریافت می‌کند.
 
 | کد خطا | وضعیت | اقدام پیشنهادی کلاینت |
 | --- | --- | --- |
 | `InvalidArgument` | ۴۰۰، پیام، فیلد، شناسه یا صفحه‌بندی نامعتبر | ورودی مشخص‌شده در پیام را اصلاح کنید. |
 | `NotFound` | ۴۰۴، شخص پیدا نشد | شناسه را بررسی یا فهرست را به‌روز کنید. |
 | `AlreadyExists` | ۴۰۹، کد ملی تکراری | رکورد موجود را بررسی کنید. درخواست مشابه را تکرار نکنید. |
-| `Unavailable` | ۵۰۳، پایگاه داده پس از مهلت انتظار همچنان قفل است | برای خواندن، تعداد محدودی تلاش با فاصلهٔ افزایشی و کمی تأخیر تصادفی در نظر بگیرید. |
+| `Aborted` | ۴۰۹، ردیف در حین عملیات تغییر کرد یا حذف شد | نسخهٔ فعلی را دوباره بخوانید و دربارهٔ اعمال تغییر تصمیم بگیرید. |
+| `Unavailable` | ۵۰۳، مهلت اجرای دستور یا انتظار برای قفل تمام شد یا بن‌بست رخ داد | برای خواندن، تعداد محدودی تلاش با فاصلهٔ افزایشی و کمی تأخیر تصادفی در نظر بگیرید. |
 | `Cancelled` یا `DeadlineExceeded` | لغو درخواست یا پایان مهلت | برای نوشتن، ابتدا نتیجه را از سرور بررسی کنید. |
 | `Internal` | ۵۰۰، خطای پیش‌بینی‌نشدهٔ ذخیره‌سازی | برای پیگیری، `trace_id` پیام کنترلر یا `trace-id` متادیتای انتهای پاسخ gRPC را نگه دارید. |
 
-**اگر پاسخ ثبت به دست کلاینت نرسید چه می‌شود؟** ممکن است تغییر در SQLite ثبت شده باشد. درایور SQLite عملیات را هم‌زمان اجرا می‌کند و لغو تماس پس از شروع نوشتن تضمینی برای بازگرداندن تغییر نیست. برای نمونه، پس از قطع ارتباط در `Update`، با `Get` نتیجه را بررسی کنید. برای پشتیبانی از تکرار مطمئن `Create` در نسخهٔ عملیاتی می‌توان کلید یکتای درخواست و نتیجه را در همان تراکنش ذخیره کرد تا ارسال مجدد همان پاسخ را برگرداند. این نسخه نوشتن را خودکار تکرار نمی‌کند.
+**اگر پاسخ ثبت به دست کلاینت نرسید چه می‌شود؟** ممکن است تغییر پیش از قطع ارتباط ثبت شده باشد. پس از قطع ارتباط در `Update`، با `Get` نتیجه را بررسی کنید. برای تکرار مطمئن `Create` در نسخهٔ عملیاتی می‌توان کلید یکتای درخواست و نتیجه را در همان تراکنش ذخیره کرد. این نسخه نوشتن را خودکار تکرار نمی‌کند.
 
 **محدودهٔ استفاده** این نمونه برای اجرای محلی با دادهٔ آزمایشی و بدون TLS یا احراز هویت تنظیم شده است. پیش از استفاده با دادهٔ واقعی باید ارتباط رمزگذاری شود، دسترسی به عملیات محدود شود و فایل پایگاه داده و نسخه‌های پشتیبان حفاظت شوند. مسیر خطای داخلی نوع خطا و شناسهٔ پیگیری را ثبت می‌کند و مقادیر هویتی درخواست را در گزارش نمی‌نویسد.
 
@@ -110,4 +164,5 @@ grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"
 - [کنترلرها در ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/web-api/?view=aspnetcore-10.0) و [نوع محتوای Protobuf](https://protobuf.dev/reference/protobuf/mime-types/)
 - [تعریف پیام‌ها در proto3](https://protobuf.dev/programming-guides/proto3/) و [راه‌اندازی gRPC با ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/grpc/aspnetcore?view=aspnetcore-10.0)
 - [کدهای وضعیت gRPC](https://grpc.io/docs/guides/status-codes/)، [مهلت تماس](https://grpc.io/docs/guides/deadlines/) و [سیاست تکرار](https://grpc.io/docs/guides/retry/)
-- [مدیریت خطا در Microsoft.Data.Sqlite](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/database-errors)، [محدودیت اجرای ناهم‌زمان](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/async)، [کدهای خطای SQLite](https://www.sqlite.org/rescode.html) و [دستور RETURNING](https://sqlite.org/lang_returning.html)
+- [Clean Architecture](https://learn.microsoft.com/en-us/dotnet/architecture/modern-web-apps-azure/common-web-application-architectures)، [طراحی مدل دامنه](https://learn.microsoft.com/en-us/dotnet/architecture/microservices/microservice-ddd-cqrs-patterns/microservice-domain-model) و [CQRS](https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs)
+- [SQL Server در EF Core](https://learn.microsoft.com/en-us/ef/core/providers/sql-server/)، [اعمال مهاجرت‌ها](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying) و [رهگیری تغییرات](https://learn.microsoft.com/en-us/ef/core/querying/tracking)

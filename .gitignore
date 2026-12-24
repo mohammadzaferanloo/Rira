@@ -5,6 +5,11 @@ artifacts/
 *.db
 *.db-*
 *.sqlite*
+*.mdf
+*.ndf
+*.ldf
+*.bak
+appsettings.Local.json
 *.user
 *.suo
 .vs/

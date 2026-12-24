@@ -9,6 +9,10 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/People.Api/People.Api.csproj" />
+    <ProjectReference Include="../../src/People.Application/People.Application.csproj" />
+    <ProjectReference Include="../../src/People.Domain/People.Domain.csproj" />
+    <ProjectReference Include="../../src/People.Infrastructure/People.Infrastructure.csproj" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.8" />
     <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />

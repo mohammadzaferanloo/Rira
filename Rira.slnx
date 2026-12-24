@@ -1,6 +1,9 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/People.Api/People.Api.csproj" />
+    <Project Path="src/People.Application/People.Application.csproj" />
+    <Project Path="src/People.Domain/People.Domain.csproj" />
+    <Project Path="src/People.Infrastructure/People.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/People.Tests/People.Tests.csproj" />

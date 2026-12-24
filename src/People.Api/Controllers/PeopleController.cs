@@ -1,5 +1,4 @@
 using Google.Protobuf;
-using Grpc.Core;
 using Microsoft.AspNetCore.Mvc;
 using People.V1;
 using RpcCode = Grpc.Core.StatusCode;
@@ -10,25 +9,27 @@ namespace People.Api.Controllers;
 [Route("rpc/people/[action]")]
 [Consumes("application/protobuf")]
 [RequestSizeLimit(64 * 1024)]
-public sealed class PeopleController(PeopleOperations people) : ControllerBase
+public sealed class PeopleController(PeopleRpc people, ILogger<PeopleController> logger) : ControllerBase
 {
     [HttpPost]
-    public Task<IActionResult> Create() => Call(CreatePersonRequest.Parser, people.Create);
+    public Task<IActionResult> Create() => Call(CreatePersonRequest.Parser, people.CreateAsync);
 
     [HttpPost]
-    public Task<IActionResult> Get() => Call(GetPersonRequest.Parser, people.Get);
+    public Task<IActionResult> Get() => Call(GetPersonRequest.Parser, people.GetAsync);
 
     [HttpPost]
-    public Task<IActionResult> List() => Call(ListPeopleRequest.Parser, people.List);
+    public Task<IActionResult> List() => Call(ListPeopleRequest.Parser, people.ListAsync);
 
     [HttpPost]
-    public Task<IActionResult> Update() => Call(UpdatePersonRequest.Parser, people.Update);
+    public Task<IActionResult> Update() => Call(UpdatePersonRequest.Parser, people.UpdateAsync);
 
     [HttpPost]
-    public Task<IActionResult> Delete() => Call(DeletePersonRequest.Parser, people.Delete);
+    public Task<IActionResult> Delete() => Call(DeletePersonRequest.Parser, people.DeleteAsync);
 
-    private async Task<IActionResult> Call<T>(MessageParser<T> parser, Func<T, IMessage> operation)
+    private async Task<IActionResult> Call<T, TResponse>(MessageParser<T> parser,
+        Func<T, CancellationToken, Task<TResponse>> operation)
         where T : IMessage<T>
+        where TResponse : IMessage
     {
         using var body = new MemoryStream();
         await Request.Body.CopyToAsync(body, HttpContext.RequestAborted);
@@ -37,23 +38,25 @@ public sealed class PeopleController(PeopleOperations people) : ControllerBase
         try
         {
             var request = parser.ParseFrom(body.ToArray());
-            return File(operation(request).ToByteArray(), "application/protobuf");
+            var response = await operation(request, HttpContext.RequestAborted);
+            return File(response.ToByteArray(), "application/protobuf");
         }
         catch (InvalidProtocolBufferException)
         {
             return Failure(400, RpcCode.InvalidArgument, "Invalid Protobuf message.");
         }
-        catch (RpcException ex)
+        catch (Exception ex) when (!HttpContext.RequestAborted.IsCancellationRequested)
         {
-            var status = ex.StatusCode switch
+            var error = RpcFailure.From(ex, logger);
+            var status = error.Code switch
             {
                 RpcCode.InvalidArgument => 400,
                 RpcCode.NotFound => 404,
-                RpcCode.AlreadyExists => 409,
+                RpcCode.AlreadyExists or RpcCode.Aborted => 409,
                 RpcCode.Unavailable => 503,
                 _ => 500
             };
-            return Failure(status, ex.StatusCode, ex.Status.Detail, ex.Trailers.GetValue("trace-id"));
+            return Failure(status, error.Code, error.Message, error.TraceId);
         }
     }
 

@@ -1,4 +1,7 @@
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using People.Application.Commands;
+using People.Application.Queries;
+using People.Infrastructure;
 
 namespace People.Api;
 
@@ -18,13 +21,20 @@ public static class Program
 
         var connectionString = builder.Configuration.GetConnectionString("People")
             ?? throw new InvalidOperationException("Missing connection string 'People'.");
-        builder.Services.AddSingleton(new PeopleStore(connectionString));
-        builder.Services.AddScoped<PeopleOperations>();
+        builder.Services.AddSqlServerPersistence(connectionString);
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddScoped<CreatePersonHandler>();
+        builder.Services.AddScoped<UpdatePersonHandler>();
+        builder.Services.AddScoped<DeletePersonHandler>();
+        builder.Services.AddScoped<GetPersonHandler>();
+        builder.Services.AddScoped<ListPeopleHandler>();
+        builder.Services.AddScoped<PeopleRpc>();
         builder.Services.AddControllers();
         builder.Services.AddGrpc();
 
         var app = builder.Build();
-        app.Services.GetRequiredService<PeopleStore>().Initialize();
+        if (app.Configuration.GetValue("Database:ApplyMigrations", true))
+            app.Services.MigratePeopleDatabase();
         app.MapControllers();
         app.MapGrpcService<PeopleEndpoint>();
         return app;

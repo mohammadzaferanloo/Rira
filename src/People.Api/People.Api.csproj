@@ -6,9 +6,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../People.Application/People.Application.csproj" />
+    <ProjectReference Include="../People.Infrastructure/People.Infrastructure.csproj" />
     <Protobuf Include="Protos/people.proto" GrpcServices="Both" />
     <PackageReference Include="Grpc.AspNetCore" Version="2.85.0" />
     <PackageReference Include="Google.Protobuf" Version="3.37.1" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" PrivateAssets="all" />
   </ItemGroup>
 </Project>
