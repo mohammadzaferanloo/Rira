@@ -12,19 +12,34 @@ namespace People.Api.Controllers;
 public sealed class PeopleController(PeopleRpc people, ILogger<PeopleController> logger) : ControllerBase
 {
     [HttpPost]
-    public Task<IActionResult> Create() => Call(CreatePersonRequest.Parser, people.CreateAsync);
+    public Task<IActionResult> Create()
+    {
+        return Call(CreatePersonRequest.Parser, people.CreateAsync);
+    }
 
     [HttpPost]
-    public Task<IActionResult> Get() => Call(GetPersonRequest.Parser, people.GetAsync);
+    public Task<IActionResult> Get()
+    {
+        return Call(GetPersonRequest.Parser, people.GetAsync);
+    }
 
     [HttpPost]
-    public Task<IActionResult> List() => Call(ListPeopleRequest.Parser, people.ListAsync);
+    public Task<IActionResult> List()
+    {
+        return Call(ListPeopleRequest.Parser, people.ListAsync);
+    }
 
     [HttpPost]
-    public Task<IActionResult> Update() => Call(UpdatePersonRequest.Parser, people.UpdateAsync);
+    public Task<IActionResult> Update()
+    {
+        return Call(UpdatePersonRequest.Parser, people.UpdateAsync);
+    }
 
     [HttpPost]
-    public Task<IActionResult> Delete() => Call(DeletePersonRequest.Parser, people.DeleteAsync);
+    public Task<IActionResult> Delete()
+    {
+        return Call(DeletePersonRequest.Parser, people.DeleteAsync);
+    }
 
     private async Task<IActionResult> Call<T, TResponse>(MessageParser<T> parser,
         Func<T, CancellationToken, Task<TResponse>> operation)
@@ -48,15 +63,26 @@ public sealed class PeopleController(PeopleRpc people, ILogger<PeopleController>
         catch (Exception ex) when (!HttpContext.RequestAborted.IsCancellationRequested)
         {
             var error = RpcFailure.From(ex, logger);
-            var status = error.Code switch
-            {
-                RpcCode.InvalidArgument => 400,
-                RpcCode.NotFound => 404,
-                RpcCode.AlreadyExists or RpcCode.Aborted => 409,
-                RpcCode.Unavailable => 503,
-                _ => 500
-            };
+            var status = GetHttpStatusCode(error.Code);
             return Failure(status, error.Code, error.Message, error.TraceId);
+        }
+    }
+
+    private static int GetHttpStatusCode(RpcCode code)
+    {
+        switch (code)
+        {
+            case RpcCode.InvalidArgument:
+                return 400;
+            case RpcCode.NotFound:
+                return 404;
+            case RpcCode.AlreadyExists:
+            case RpcCode.Aborted:
+                return 409;
+            case RpcCode.Unavailable:
+                return 503;
+            default:
+                return 500;
         }
     }
 
