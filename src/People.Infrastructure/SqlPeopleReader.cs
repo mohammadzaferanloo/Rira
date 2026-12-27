@@ -30,7 +30,6 @@ internal sealed class SqlPeopleReader(PeopleDbContext db) : IPeopleReader
     private static IQueryable<PersonDto> Project(IQueryable<Person> people)
     {
         return from person in people
-               select new PersonDto(person.Id, person.FirstName, person.LastName,
-                   person.NationalCode.Value, person.BirthDate);
+               select new PersonDto(person.Id, person.FirstName, person.LastName, person.BirthDate);
     }
 }

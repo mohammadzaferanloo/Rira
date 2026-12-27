@@ -5,6 +5,7 @@ using Grpc.Core;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using People.Application;
 using People.Infrastructure;
@@ -51,7 +52,7 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
     [SqlServerFact]
     public async Task CreateGetUpdateDelete_RoundTripsNormalizedFields()
     {
-        var request = NewPerson("۰۱۲۳۴۵۶۷۸۹");
+        var request = NewPerson();
         request.FirstName = "  سارا ";
         request.LastName = "  احمدی  ";
         var created = await _client.CreateAsync(request);
@@ -59,18 +60,16 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
         Assert.True(created.Id > 0);
         Assert.Equal("سارا", created.FirstName);
         Assert.Equal("احمدی", created.LastName);
-        Assert.Equal("0123456789", created.NationalCode);
         Assert.Equal("2000-02-29", created.BirthDate);
         var lookup = new GetPersonRequest { Id = created.Id };
         Assert.Equal(created, await _client.GetAsync(lookup));
 
-        var updated = await _client.UpdateAsync(Replacement(created.Id, "٩٨٧٦٥٤٣٢١٠"));
+        var updated = await _client.UpdateAsync(Replacement(created.Id));
         Assert.Equal(new Person
         {
             Id = created.Id,
             FirstName = "علی",
             LastName = "کریمی",
-            NationalCode = "9876543210",
             BirthDate = "1995-07-01"
         }, updated);
         Assert.Equal(updated, await _client.GetAsync(lookup));
@@ -83,9 +82,9 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
     [SqlServerFact]
     public async Task List_ContinuesAfterDeletedCursorWithoutSkippingRows()
     {
-        var first = await _client.CreateAsync(NewPerson("0000000001"));
-        var second = await _client.CreateAsync(NewPerson("0000000002"));
-        var third = await _client.CreateAsync(NewPerson("0000000003"));
+        var first = await _client.CreateAsync(NewPerson());
+        var second = await _client.CreateAsync(NewPerson());
+        var third = await _client.CreateAsync(NewPerson());
 
         var page = await _client.ListAsync(new ListPeopleRequest { PageSize = 2 });
         Assert.Equal(new[] { first, second }, page.People);
@@ -98,22 +97,19 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
     }
 
     [SqlServerTheory]
-    [InlineData(" ", "Doe", "0123456789", "2000-02-29")]
-    [InlineData("Sam", "", "0123456789", "2000-02-29")]
-    [InlineData("S\0am", "Doe", "0123456789", "2000-02-29")]
-    [InlineData("Sam", "Doe", "123456789", "2000-02-29")]
-    [InlineData("Sam", "Doe", "012345678X", "2000-02-29")]
-    [InlineData("Sam", "Doe", "0123456789", "2001-02-29")]
-    [InlineData("Sam", "Doe", "0123456789", "2000-2-09")]
-    [InlineData("Sam", "Doe", "0123456789", "2000-02-29\0")]
-    [InlineData("Sam", "Doe", "0123456789", "9999-12-31")]
-    public async Task InvalidCreate_WritesNothing(string first, string last, string code, string date)
+    [InlineData(" ", "Doe", "2000-02-29")]
+    [InlineData("Sam", "", "2000-02-29")]
+    [InlineData("S\0am", "Doe", "2000-02-29")]
+    [InlineData("Sam", "Doe", "2001-02-29")]
+    [InlineData("Sam", "Doe", "2000-2-09")]
+    [InlineData("Sam", "Doe", "2000-02-29\0")]
+    [InlineData("Sam", "Doe", "9999-12-31")]
+    public async Task InvalidCreate_WritesNothing(string first, string last, string date)
     {
         await AssertErrorAsync(StatusCode.InvalidArgument, _client.CreateAsync(new CreatePersonRequest
         {
             FirstName = first,
             LastName = last,
-            NationalCode = code,
             BirthDate = date
         }));
         Assert.Empty((await _client.ListAsync(new ListPeopleRequest())).People);
@@ -123,7 +119,7 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
     public async Task InvalidUpdate_LeavesOriginalRecordUnchanged()
     {
         var original = await _client.CreateAsync(NewPerson());
-        var update = Replacement(original.Id, "9876543210");
+        var update = Replacement(original.Id);
         update.FirstName = new string('a', 101);
         await AssertErrorAsync(StatusCode.InvalidArgument, _client.UpdateAsync(update));
         Assert.Equal(original, await _client.GetAsync(new GetPersonRequest { Id = original.Id }));
@@ -136,7 +132,7 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
     public async Task InvalidAndMissingIds_ReturnDistinctErrors(long id, StatusCode expected)
     {
         await AssertErrorAsync(expected, _client.GetAsync(new GetPersonRequest { Id = id }));
-        await AssertErrorAsync(expected, _client.UpdateAsync(Replacement(id, "0123456789")));
+        await AssertErrorAsync(expected, _client.UpdateAsync(Replacement(id)));
         await AssertErrorAsync(expected, _client.DeleteAsync(new DeletePersonRequest { Id = id }));
     }
 
@@ -151,35 +147,16 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
     }
 
     [SqlServerFact]
-    public async Task DuplicateNationalCode_RejectsCreateAndUpdateWithoutChangingEitherPerson()
+    public async Task ConcurrentCreates_WithIdenticalDetails_AssignIndependentIds()
     {
-        var first = await _client.CreateAsync(NewPerson("0123456789"));
-        var second = await _client.CreateAsync(NewPerson("9876543210"));
-        await AssertErrorAsync(StatusCode.AlreadyExists, _client.CreateAsync(NewPerson("۰۱۲۳۴۵۶۷۸۹")));
-        await AssertErrorAsync(StatusCode.AlreadyExists, _client.UpdateAsync(Replacement(second.Id, "٠١٢٣٤٥٦٧٨٩")));
-        Assert.Equal(new[] { first, second }, (await _client.ListAsync(new ListPeopleRequest())).People);
-    }
+        using var first = _client.CreateAsync(NewPerson());
+        using var second = _client.CreateAsync(NewPerson());
+        var people = await Task.WhenAll(first.ResponseAsync, second.ResponseAsync);
+        Assert.NotEqual(people[0].Id, people[1].Id);
 
-    [SqlServerFact]
-    public async Task ConcurrentCreates_WithSameNationalCode_InsertExactlyOnePerson()
-    {
-        async Task<StatusCode> TryCreateAsync()
-        {
-            try
-            {
-                await _client.CreateAsync(NewPerson());
-                return StatusCode.OK;
-            }
-            catch (RpcException exception)
-            {
-                return exception.StatusCode;
-            }
-        }
-
-        var results = await Task.WhenAll(TryCreateAsync(), TryCreateAsync());
-        Assert.Contains(StatusCode.OK, results);
-        Assert.Contains(StatusCode.AlreadyExists, results);
-        Assert.Single((await _client.ListAsync(new ListPeopleRequest())).People);
+        await _client.DeleteAsync(new DeletePersonRequest { Id = people[0].Id });
+        var remaining = await _client.ListAsync(new ListPeopleRequest());
+        Assert.Equal(people[1], Assert.Single(remaining.People));
     }
 
     [SqlServerFact]
@@ -192,7 +169,10 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
 
         var row = await reader.GetAsync(created.Id, CancellationToken.None);
         Assert.NotNull(row);
-        Assert.Equal(created.NationalCode, row.NationalCode);
+        Assert.Equal(created.Id, row.Id);
+        Assert.Equal(created.FirstName, row.FirstName);
+        Assert.Equal(created.LastName, row.LastName);
+        Assert.Equal(new DateOnly(2000, 2, 29), row.BirthDate);
         Assert.Equal(row, Assert.Single(await reader.ListAsync(0, 20, CancellationToken.None)));
         Assert.Empty(db.ChangeTracker.Entries());
     }
@@ -206,8 +186,8 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
         var stale = await repository.FindAsync(created.Id, CancellationToken.None);
         Assert.NotNull(stale);
 
-        var latest = await _client.UpdateAsync(Replacement(created.Id, "9876543210"));
-        stale.Update("Old", "Name", "1111111111", new DateOnly(1990, 1, 1), new DateOnly(2020, 1, 1));
+        var latest = await _client.UpdateAsync(Replacement(created.Id));
+        stale.Update("Old", "Name", new DateOnly(1990, 1, 1), new DateOnly(2020, 1, 1));
 
         Task SaveStaleChangesAsync()
         {
@@ -215,35 +195,6 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
         }
 
         await Assert.ThrowsAsync<ConcurrentChangeException>(SaveStaleChangesAsync);
-        Assert.Equal(latest, await _client.GetAsync(new GetPersonRequest { Id = created.Id }));
-    }
-
-    [SqlServerFact]
-    public async Task NationalCodeOnlyUpdate_RejectsAStaleNationalCodeChange()
-    {
-        var created = await _client.CreateAsync(NewPerson());
-        await using var scope = _app.Services.CreateAsyncScope();
-        var repository = scope.ServiceProvider.GetRequiredService<IPersonRepository>();
-        var stale = await repository.FindAsync(created.Id, CancellationToken.None);
-        Assert.NotNull(stale);
-
-        var latest = await _client.UpdateAsync(new UpdatePersonRequest
-        {
-            Id = created.Id,
-            FirstName = created.FirstName,
-            LastName = created.LastName,
-            BirthDate = created.BirthDate,
-            NationalCode = "9876543210"
-        });
-        Assert.Equal("9876543210", latest.NationalCode);
-        stale.Update(stale.FirstName, stale.LastName, "1111111111", stale.BirthDate, new DateOnly(2025, 1, 1));
-
-        Task SaveStaleCodeAsync()
-        {
-            return repository.SaveChangesAsync(CancellationToken.None);
-        }
-
-        await Assert.ThrowsAsync<ConcurrentChangeException>(SaveStaleCodeAsync);
         Assert.Equal(latest, await _client.GetAsync(new GetPersonRequest { Id = created.Id }));
     }
 
@@ -260,14 +211,13 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
     public async Task Controller_RoundTripsProtobufAndSharesRecordsWithGrpc()
     {
         using var http = CreateControllerClient();
-        var person = await PostAsync(http, "Create", NewPerson("۰۱۲۳۴۵۶۷۸۹").ToByteArray(), Person.Parser);
+        var person = await PostAsync(http, "Create", NewPerson().ToByteArray(), Person.Parser);
         Assert.True(person.Id > 0);
-        Assert.Equal("0123456789", person.NationalCode);
         var lookup = new GetPersonRequest { Id = person.Id };
         Assert.Equal(person, await _client.GetAsync(lookup));
         Assert.Equal(person, await PostAsync(http, "Get", lookup.ToByteArray(), Person.Parser));
 
-        var update = Replacement(person.Id, "9876543210");
+        var update = Replacement(person.Id);
         var updated = await PostAsync(http, "Update", update.ToByteArray(), Person.Parser);
         Assert.Equal(update.LastName, updated.LastName);
         var page = await PostAsync(http, "List", [], ListPeopleResponse.Parser);
@@ -281,21 +231,66 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
     }
 
     [SqlServerFact]
-    public async Task Controller_RejectsMalformedProtobufInvalidFieldsAndDuplicateCodes()
+    public async Task Controller_RejectsMalformedProtobufAndInvalidFields()
     {
         using var http = CreateControllerClient();
         // Field 1 starts a varint that is missing its final byte.
         var malformed = await PostAsync(http, "List", [0x08, 0x80], RpcError.Parser, HttpStatusCode.BadRequest);
         Assert.Equal("InvalidArgument", malformed.Code);
-        var invalid = await PostAsync(http, "Create", NewPerson("abc").ToByteArray(),
-            RpcError.Parser, HttpStatusCode.BadRequest);
+        var request = NewPerson();
+        request.FirstName = " ";
+        var invalid = await PostAsync(http, "Create", request.ToByteArray(), RpcError.Parser, HttpStatusCode.BadRequest);
         Assert.Equal("InvalidArgument", invalid.Code);
+        Assert.Empty((await _client.ListAsync(new ListPeopleRequest())).People);
+    }
 
-        var original = await _client.CreateAsync(NewPerson());
-        var duplicate = await PostAsync(http, "Create", NewPerson().ToByteArray(),
-            RpcError.Parser, HttpStatusCode.Conflict);
-        Assert.Equal("AlreadyExists", duplicate.Code);
-        Assert.Equal(original, Assert.Single((await _client.ListAsync(new ListPeopleRequest())).People));
+    [SqlServerFact]
+    public async Task PeopleSchema_StoresOnlyTheFourPublicFieldsAndRowVersion()
+    {
+        await using var scope = _app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PeopleDbContext>();
+        var columns = await db.Database.SqlQueryRaw<string>("""
+            SELECT t.name + '.' + c.name AS [Value]
+            FROM sys.tables AS t
+            JOIN sys.columns AS c ON c.object_id = t.object_id
+            WHERE t.schema_id = SCHEMA_ID('dbo') AND t.name <> '__EFMigrationsHistory'
+            ORDER BY t.name, c.name
+            """).ToListAsync();
+
+        Assert.Equal(new[]
+        {
+            "People.BirthDate", "People.FirstName", "People.Id", "People.LastName", "People.RowVersion"
+        }, columns);
+    }
+
+    [SqlServerFact]
+    public async Task Controller_IgnoresRetiredProtobufFieldsWithoutEchoingThem()
+    {
+        using var http = CreateControllerClient();
+        // Append a one-byte string at retired field 3 on create and field 4 on update.
+        var create = NewPerson();
+        byte[] createPayload = [.. create.ToByteArray(), 0x1A, 0x01, 0x58];
+        var created = await PostAsync(http, "Create", createPayload, Person.Parser);
+        Assert.Equal(new Person
+        {
+            Id = created.Id,
+            FirstName = create.FirstName,
+            LastName = create.LastName,
+            BirthDate = create.BirthDate
+        }, created);
+
+        var update = Replacement(created.Id);
+        byte[] updatePayload = [.. update.ToByteArray(), 0x22, 0x01, 0x59];
+        var updated = await PostAsync(http, "Update", updatePayload, Person.Parser);
+        var expected = new Person
+        {
+            Id = created.Id,
+            FirstName = update.FirstName,
+            LastName = update.LastName,
+            BirthDate = update.BirthDate
+        };
+        Assert.Equal(expected, updated);
+        Assert.Equal(expected, await _client.GetAsync(new GetPersonRequest { Id = created.Id }));
     }
 
     [SqlServerFact]
@@ -380,25 +375,23 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
         return parser.ParseFrom(await response.Content.ReadAsByteArrayAsync());
     }
 
-    private static CreatePersonRequest NewPerson(string code = "0123456789")
+    private static CreatePersonRequest NewPerson()
     {
         return new CreatePersonRequest
         {
             FirstName = "سارا",
             LastName = "احمدی",
-            NationalCode = code,
             BirthDate = "2000-02-29"
         };
     }
 
-    private static UpdatePersonRequest Replacement(long id, string code)
+    private static UpdatePersonRequest Replacement(long id)
     {
         return new UpdatePersonRequest
         {
             Id = id,
             FirstName = "علی",
             LastName = "کریمی",
-            NationalCode = code,
             BirthDate = "1995-07-01"
         };
     }

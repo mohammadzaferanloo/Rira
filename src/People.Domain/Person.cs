@@ -5,30 +5,26 @@ public sealed class Person
     public long Id { get; private set; }
     public string FirstName { get; private set; } = null!;
     public string LastName { get; private set; } = null!;
-    public NationalCode NationalCode { get; private set; } = null!;
     public DateOnly BirthDate { get; private set; }
 
     private Person() { }
 
-    public static Person Create(string firstName, string lastName, string nationalCode, DateOnly birthDate, DateOnly today)
+    public static Person Create(string firstName, string lastName, DateOnly birthDate, DateOnly today)
     {
         var person = new Person();
-        person.Update(firstName, lastName, nationalCode, birthDate, today);
+        person.Update(firstName, lastName, birthDate, today);
         return person;
     }
 
-    public void Update(string firstName, string lastName, string nationalCode, DateOnly birthDate, DateOnly today)
+    public void Update(string firstName, string lastName, DateOnly birthDate, DateOnly today)
     {
         var first = ValidateName(firstName, "first_name");
         var last = ValidateName(lastName, "last_name");
         if (birthDate > today)
             throw new DomainValidationException("birth_date cannot be in the future.");
 
-        var code = NationalCode.Parse(nationalCode);
-
         FirstName = first;
         LastName = last;
-        NationalCode = code;
         BirthDate = birthDate;
     }
 

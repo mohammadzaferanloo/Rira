@@ -76,7 +76,6 @@ public sealed class PeopleController(PeopleRpc people, ILogger<PeopleController>
                 return 400;
             case RpcCode.NotFound:
                 return 404;
-            case RpcCode.AlreadyExists:
             case RpcCode.Aborted:
                 return 409;
             case RpcCode.Unavailable:

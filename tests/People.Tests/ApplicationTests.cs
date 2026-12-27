@@ -13,7 +13,7 @@ public sealed class ApplicationTests
     {
         var repository = new RecordingRepository();
         var handler = new CreatePersonHandler(repository, new FixedClock());
-        var tomorrow = new CreatePersonCommand("Sara", "Ahmadi", "0123456789", new DateOnly(2000, 3, 1));
+        var tomorrow = new CreatePersonCommand("Sara", "Ahmadi", new DateOnly(2000, 3, 1));
 
         Task CreateWithFutureBirthDateAsync()
         {
@@ -24,7 +24,7 @@ public sealed class ApplicationTests
         Assert.Null(repository.Added);
         Assert.Equal(0, repository.Saves);
 
-        var today = new CreatePersonCommand("Sara", "Ahmadi", "0123456789", new DateOnly(2000, 2, 29));
+        var today = new CreatePersonCommand("Sara", "Ahmadi", new DateOnly(2000, 2, 29));
         var created = await handler.HandleAsync(today, CancellationToken.None);
         Assert.NotNull(repository.Added);
         Assert.Equal(today.BirthDate, created.BirthDate);
@@ -93,9 +93,8 @@ public sealed class ApplicationTests
             var rows = new PersonDto[Math.Min(available, limit)];
             for (int i = 0; i < rows.Length; i++)
             {
-                int number = i + 1;
-                long id = afterId + 2 * number;
-                rows[i] = new PersonDto(id, "Sara", "Ahmadi", $"{number:D10}", new DateOnly(2000, 2, 29));
+                long id = afterId + 2 * (i + 1);
+                rows[i] = new PersonDto(id, "Sara", "Ahmadi", new DateOnly(2000, 2, 29));
             }
 
             return Task.FromResult<IReadOnlyList<PersonDto>>(rows);

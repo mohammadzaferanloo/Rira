@@ -27,15 +27,6 @@ internal sealed class SqlPersonRepository(PeopleDbContext db) : IPersonRepositor
 
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
-        // Mark the whole entity for update so a code-only edit also checks People's rowversion.
-        foreach (var entry in db.ChangeTracker.Entries<Person>())
-        {
-            if (entry.Property(nameof(Person.NationalCode)).IsModified)
-            {
-                entry.State = EntityState.Modified;
-            }
-        }
-
         return SqlExecution.RunAsync(db.SaveChangesAsync, cancellationToken);
     }
 }

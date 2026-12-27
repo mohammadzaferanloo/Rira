@@ -13,7 +13,7 @@ dotnet restore Rira.slnx
 dotnet run --project src/People.Api --configuration Release --no-launch-profile
 ```
 
-سرویس روی `127.0.0.1:50051` گوش می‌دهد. اولین اجرا در صورت داشتن مجوز لازم، دیتابیس `RiraPeople` و جدول‌های `dbo.People` و `dbo.PersonNationalCodes` را با [مهاجرت‌ها](src/People.Infrastructure/Migrations) ایجاد می‌کند. انتقال داده‌های قدیمی از SQLite در این مهاجرت انجام نمی‌شود.
+سرویس روی `127.0.0.1:50051` گوش می‌دهد. اولین اجرا در صورت داشتن مجوز لازم، دیتابیس `RiraPeople` و جدول `dbo.People` را با [مهاجرت اولیه](src/People.Infrastructure/Migrations) ایجاد می‌کند.
 
 برای استفاده از نمونهٔ محلی SQL Server با حساب ویندوز، پیش از اجرا در PowerShell متغیر زیر را تنظیم کنید.
 
@@ -25,7 +25,7 @@ $env:ConnectionStrings__People = 'Server=localhost;Database=RiraPeople;Integrate
 
 ### مدیریت مهاجرت در استقرار
 
-[مهاجرت جداسازی کد ملی](src/People.Infrastructure/Migrations/20261227175604_MoveNationalCodeOutOfPeople.cs) ابتدا کدهای قبلی را همراه با شناسهٔ هر شخص به `dbo.PersonNationalCodes` منتقل می‌کند و سپس ستون `NationalCode` را از `dbo.People` حذف می‌کند. پیش از ارتقا، نسخهٔ قبلی سرویس را متوقف کنید چون به ستون قدیمی وابسته است. [آزمون مهاجرت](tests/People.Tests/NationalCodeMigrationTests.cs) حفظ داده‌ها در ارتقا و بازگشت را بررسی می‌کند.
+مهاجرت اولیه برای ساختار تک‌جدولی بازنویسی شده است. اگر پایگاه داده‌ای از نسخه‌های قبلی دارید، اجرای خودکار مهاجرت ساختار قدیمی را پاک نمی‌کند. برای ارتقا می‌توانید یک پایگاه تازه بسازید و فقط ستون‌های `Id`، `FirstName`، `LastName` و `BirthDate` را با حفظ شناسه‌ها به آن انتقال دهید. SQL Server مقدار `RowVersion` را تولید می‌کند.
 
 برای استقرار کنترل‌شده، ابتدا اسکریپت زیر را تولید و بررسی کنید، آن را به کمک حساب مجاز روی پایگاه هدف اجرا کنید و برنامه را با `Database__ApplyMigrations=false` راه‌اندازی کنید. در این حالت حساب برنامه نیازی به اجرای مهاجرت در شروع کار ندارد.
 
@@ -49,7 +49,7 @@ flowchart LR
 
 | لایه | مسئولیت |
 | --- | --- |
-| [Domain](src/People.Domain) | ریشهٔ تجمیع `Person` و شیء مقداری `NationalCode` قواعد ثبت و ویرایش را حفظ می‌کنند. |
+| [Domain](src/People.Domain) | ریشهٔ تجمیع `Person` هنگام ثبت و ویرایش، نام‌ها و تاریخ تولد را اعتبارسنجی می‌کند. |
 | [Application](src/People.Application) | هر مورد کاربرد یک پیام و یک Handler دارد. [قراردادهای دسترسی به داده](src/People.Application/Ports.cs) در این لایه هستند. |
 | [Infrastructure](src/People.Infrastructure) | پیاده‌سازی قراردادهای خواندن و نوشتن، نگاشت EF Core، مهاجرت و تبدیل خطاهای SQL Server را انجام می‌دهد. |
 | [Api](src/People.Api) | ورودی شبکه، تبدیل Protobuf، مدیریت وضعیت پاسخ و ثبت وابستگی‌ها در [Program.cs](src/People.Api/Program.cs) را بر عهده دارد. |
@@ -103,7 +103,7 @@ else
 در ترمینال دوم و از ریشهٔ مخزن، با [grpcurl](https://github.com/fullstorydev/grpcurl) می‌توانید مراحل زیر را اجرا کنید. JSON در این مثال‌ها ورودی ابزار است. پیام‌ها روی شبکه با Protobuf ردوبدل می‌شوند.
 
 ```sh
-grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"firstName":"سارا","lastName":"احمدی","nationalCode":"۰۱۲۳۴۵۶۷۸۹","birthDate":"2000-02-29"}' 127.0.0.1:50051 people.v1.PeopleService/Create
+grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"firstName":"سارا","lastName":"احمدی","birthDate":"2000-02-29"}' 127.0.0.1:50051 people.v1.PeopleService/Create
 ```
 
 در یک پایگاه تازه، خروجی اولین ثبت به این شکل است.
@@ -113,7 +113,6 @@ grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"
   "id": "1",
   "firstName": "سارا",
   "lastName": "احمدی",
-  "nationalCode": "0123456789",
   "birthDate": "2000-02-29"
 }
 ```
@@ -125,23 +124,22 @@ grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"
 
 grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"pageSize":10}' 127.0.0.1:50051 people.v1.PeopleService/List
 
-grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"id":"1","firstName":"سارا","lastName":"کریمی","nationalCode":"0123456789","birthDate":"2000-02-29"}' 127.0.0.1:50051 people.v1.PeopleService/Update
+grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"id":"1","firstName":"سارا","lastName":"کریمی","birthDate":"2000-02-29"}' 127.0.0.1:50051 people.v1.PeopleService/Update
 
 grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"id":"1"}' 127.0.0.1:50051 people.v1.PeopleService/Delete
 ```
 
-برای مشاهدهٔ دو خطای متداول، پیش از حذف همان درخواست `Create` را تکرار کنید تا `AlreadyExists` دریافت کنید. پس از حذف نیز `Get` برای همان شناسه باید `NotFound` برگرداند.
+برای آزمایش اعتبارسنجی، درخواست `Create` را با نام خالی بفرستید تا `InvalidArgument` دریافت کنید. پس از حذف نیز `Get` برای همان شناسه باید `NotFound` برگرداند.
 
 ## قرارداد و تصمیم‌های طراحی
 
 - **شناسه** از نوع `int64` است. پایگاه داده آن را تولید می‌کند و شناسهٔ حذف‌شده را دوباره تخصیص نمی‌دهد.
 - **نام و نام خانوادگی** پس از حذف فاصله‌های ابتدا و انتها، هرکدام باید بین ۱ تا ۱۰۰ نویسه و بدون نویسهٔ کنترلی باشند.
-- **کد ملی** رشته‌ای ده‌رقمی است. رقم‌های فارسی و عربی به لاتین تبدیل می‌شوند و صفر ابتدایی حفظ می‌شود. کنترل فعلی شامل قالب و یکتایی است. بررسی رقم کنترلی و استعلام هویت در این نمونه انجام نمی‌شود.
 - **تاریخ تولد** یک تاریخ میلادی معتبر با قالب `yyyy-MM-dd` است. با `DateOnly` بررسی می‌شود و حداکثر می‌تواند امروز بر مبنای UTC باشد.
-- **ویرایش** هر چهار فیلد قابل تغییر را با هم جایگزین می‌کند. ستون `rowversion` تغییر هم‌زمان یک ردیف بین بارگذاری و ذخیرهٔ همان فرمان را تشخیص می‌دهد. نسخه در پیام کلاینت وجود ندارد، بنابراین قدیمی بودن داده‌ای که پیش از شروع درخواست ویرایش در کلاینت بوده قابل تشخیص نیست.
+- **ویرایش** نام، نام خانوادگی و تاریخ تولد را با هم جایگزین می‌کند. ستون `rowversion` تغییر هم‌زمان یک ردیف بین بارگذاری و ذخیرهٔ همان فرمان را تشخیص می‌دهد. نسخه در پیام کلاینت وجود ندارد، بنابراین قدیمی بودن داده‌ای که پیش از شروع درخواست ویرایش در کلاینت بوده قابل تشخیص نیست.
 - **فهرست** به ترتیب صعودی شناسه است. اندازهٔ صفحه پیش‌فرض ۲۰ و سقف آن ۱۰۰ است. برای ادامه، مقدار `nextAfterId` را در `afterId` بفرستید. صفر یا نبود این فیلد در خروجی JSON یعنی صفحهٔ دیگری وجود ندارد.
 
-در [نگاشت EF Core](src/People.Infrastructure/PeopleDbContext.cs)، هر `Person` با `SplitToTable` در دو جدول ذخیره می‌شود. `People` شامل شناسه، نام، نام خانوادگی، تاریخ تولد و `RowVersion` است. در `PersonNationalCodes`، ستون `PersonId` هم کلید اصلی و هم کلید خارجی به `People.Id` است. ستون `NationalCode` از نوع `char(10)` است و نمایهٔ یکتا دارد. با حذف شخص، رکورد کد ملی او هم حذف می‌شود. هنگام تغییر کد ملی، [مخزن](src/People.Infrastructure/SqlPersonRepository.cs) کل شخص را در یک تراکنش ذخیره می‌کند تا کنترل هم‌زمانی با `RowVersion` برقرار بماند.
+در [نگاشت EF Core](src/People.Infrastructure/PeopleDbContext.cs)، اطلاعات شخص در جدول `dbo.People` ذخیره می‌شود. دو شخص با نام، نام خانوادگی و تاریخ تولد یکسان می‌توانند شناسه‌های متفاوت داشته باشند. در قرارداد Protobuf شمارهٔ فیلدهای بازنشسته با `reserved` حفظ شده است تا پیام‌های قدیمی درست خوانده شوند.
 
 ## در صورت خطا چه کنیم؟
 
@@ -151,7 +149,6 @@ grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"
 | --- | --- | --- |
 | `InvalidArgument` | ۴۰۰، پیام، فیلد، شناسه یا صفحه‌بندی نامعتبر | ورودی مشخص‌شده در پیام را اصلاح کنید. |
 | `NotFound` | ۴۰۴، شخص پیدا نشد | شناسه را بررسی یا فهرست را به‌روز کنید. |
-| `AlreadyExists` | ۴۰۹، کد ملی تکراری | رکورد موجود را بررسی کنید. درخواست مشابه را تکرار نکنید. |
 | `Aborted` | ۴۰۹، ردیف در حین عملیات تغییر کرد یا حذف شد | نسخهٔ فعلی را دوباره بخوانید و دربارهٔ اعمال تغییر تصمیم بگیرید. |
 | `Unavailable` | ۵۰۳، مهلت اجرای دستور یا انتظار برای قفل تمام شد یا بن‌بست رخ داد | برای خواندن، تعداد محدودی تلاش با فاصلهٔ افزایشی و کمی تأخیر تصادفی در نظر بگیرید. |
 | `Cancelled` یا `DeadlineExceeded` | لغو درخواست یا پایان مهلت | برای نوشتن، ابتدا نتیجه را از سرور بررسی کنید. |

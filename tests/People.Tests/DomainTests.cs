@@ -9,48 +9,10 @@ public sealed class DomainTests
     private static readonly DateOnly BirthDate = new(2000, 2, 29);
 
     [Fact]
-    public void NationalCode_UsesNormalizedDigitsForEqualityAndPreservesLeadingZeros()
-    {
-        var expected = NationalCode.Parse("0012345678");
-        var equivalent = NationalCode.Parse(" ۰۰١٢۳4۵۶٧8 ");
-
-        Assert.Equal("0012345678", equivalent.Value);
-        Assert.Equal(expected, equivalent);
-        Assert.NotEqual(expected, NationalCode.Parse("0012345679"));
-    }
-
-    [Fact]
-    public void NationalCode_CastsPreserveNormalizedDigitsAndLeadingZeros()
-    {
-        var code = (NationalCode)" ۰۰١٢۳4۵۶٧8 ";
-        var storedValue = (string)code;
-
-        Assert.Equal("0012345678", storedValue);
-        Assert.Equal(code, (NationalCode)storedValue);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("123456789")]
-    [InlineData("12345678900")]
-    [InlineData("12345 6789")]
-    [InlineData("123456789X")]
-    public void NationalCode_RejectsInvalidInput(string value)
-    {
-        void ParseInvalidCode()
-        {
-            NationalCode.Parse(value);
-        }
-
-        var error = Assert.Throws<DomainValidationException>(ParseInvalidCode);
-        Assert.Contains("national_code", error.Message);
-    }
-
-    [Fact]
     public void Create_TrimsNamesAndAcceptsBoundaryValues()
     {
         var longestName = new string('A', 100);
-        var person = Person.Create($" {longestName} ", "  علی  ", "0123456789", Today, Today);
+        var person = Person.Create($" {longestName} ", "  علی  ", Today, Today);
 
         Assert.Equal(longestName, person.FirstName);
         Assert.Equal("علی", person.LastName);
@@ -66,7 +28,7 @@ public sealed class DomainTests
     {
         void CreateWithInvalidName()
         {
-            Person.Create(first, last, "0123456789", BirthDate, Today);
+            Person.Create(first, last, BirthDate, Today);
         }
 
         var error = Assert.Throws<DomainValidationException>(CreateWithInvalidName);
@@ -78,7 +40,7 @@ public sealed class DomainTests
     {
         void CreateWithFutureBirthDate()
         {
-            Person.Create("Sam", "Doe", "0123456789", Today.AddDays(1), Today);
+            Person.Create("Sam", "Doe", Today.AddDays(1), Today);
         }
 
         var error = Assert.Throws<DomainValidationException>(CreateWithFutureBirthDate);
@@ -88,30 +50,28 @@ public sealed class DomainTests
     [Fact]
     public void InvalidUpdate_LeavesEveryFieldUnchanged()
     {
-        var person = Person.Create("Sara", "Ahmadi", "0123456789", BirthDate, Today);
+        var person = Person.Create("Sara", "Ahmadi", BirthDate, Today);
 
-        void UpdateWithInvalidCode()
+        void UpdateWithFutureBirthDate()
         {
-            person.Update("New", "Name", "123456789X", Today, Today);
+            person.Update("New", "Name", Today.AddDays(1), Today);
         }
 
-        var error = Assert.Throws<DomainValidationException>(UpdateWithInvalidCode);
-        Assert.DoesNotContain("123456789X", error.Message);
+        var error = Assert.Throws<DomainValidationException>(UpdateWithFutureBirthDate);
+        Assert.Contains("birth_date", error.Message);
         Assert.Equal("Sara", person.FirstName);
         Assert.Equal("Ahmadi", person.LastName);
-        Assert.Equal("0123456789", person.NationalCode.Value);
         Assert.Equal(BirthDate, person.BirthDate);
     }
 
     [Fact]
-    public void Update_ReplacesAllEditableFieldsAndNormalizesThem()
+    public void Update_TrimsNamesAndReplacesBirthDate()
     {
-        var person = Person.Create("Sara", "Ahmadi", "0123456789", BirthDate, Today);
-        person.Update("  Ali ", "  Karimi ", "٩٨٧٦٥٤٣٢١٠", Today, Today);
+        var person = Person.Create("Sara", "Ahmadi", BirthDate, Today);
+        person.Update("  Ali ", "  Karimi ", Today, Today);
 
         Assert.Equal("Ali", person.FirstName);
         Assert.Equal("Karimi", person.LastName);
-        Assert.Equal("9876543210", person.NationalCode.Value);
         Assert.Equal(Today, person.BirthDate);
     }
 }

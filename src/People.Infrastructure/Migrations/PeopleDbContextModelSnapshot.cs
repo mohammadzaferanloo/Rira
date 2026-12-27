@@ -3,7 +3,6 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using People.Infrastructure;
 
@@ -43,10 +42,6 @@ namespace People.Infrastructure.Migrations
                 .HasMaxLength(100)
                 .HasColumnType("nvarchar(100)");
 
-            person.Property<string>("NationalCode")
-                .IsRequired()
-                .HasColumnType("char(10)");
-
             person.Property<byte[]>("RowVersion")
                 .IsConcurrencyToken()
                 .IsRequired()
@@ -55,25 +50,8 @@ namespace People.Infrastructure.Migrations
 
             person.HasKey("Id");
 
-            person.HasIndex("NationalCode")
-                .IsUnique();
-
             person.ToTable("People", "dbo");
-
-            person.SplitToTable("PersonNationalCodes", "dbo", ConfigureNationalCodes);
-
-            person.HasOne("People.Domain.Person", null)
-                .WithOne()
-                .HasForeignKey("People.Domain.Person", "Id")
-                .OnDelete(DeleteBehavior.Cascade)
-                .IsRequired();
 #pragma warning restore 612, 618
-        }
-
-        private static void ConfigureNationalCodes(SplitTableBuilder table)
-        {
-            table.Property("Id").HasColumnName("PersonId");
-            table.Property("NationalCode");
         }
     }
 }

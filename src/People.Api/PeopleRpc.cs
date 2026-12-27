@@ -13,15 +13,15 @@ public sealed class PeopleRpc(CreatePersonHandler create, UpdatePersonHandler up
 {
     public async Task<Person> CreateAsync(CreatePersonRequest request, CancellationToken token)
     {
-        var command = new CreatePersonCommand(request.FirstName, request.LastName,
-            request.NationalCode, ParseDate(request.BirthDate));
+        var birthDate = ParseDate(request.BirthDate);
+        var command = new CreatePersonCommand(request.FirstName, request.LastName, birthDate);
         return ToMessage(await create.HandleAsync(command, token));
     }
 
     public async Task<Person> UpdateAsync(UpdatePersonRequest request, CancellationToken token)
     {
-        var command = new UpdatePersonCommand(request.Id, request.FirstName, request.LastName,
-            request.NationalCode, ParseDate(request.BirthDate));
+        var birthDate = ParseDate(request.BirthDate);
+        var command = new UpdatePersonCommand(request.Id, request.FirstName, request.LastName, birthDate);
         return ToMessage(await update.HandleAsync(command, token));
     }
 
@@ -60,7 +60,6 @@ public sealed class PeopleRpc(CreatePersonHandler create, UpdatePersonHandler up
             Id = dto.Id,
             FirstName = dto.FirstName,
             LastName = dto.LastName,
-            NationalCode = dto.NationalCode,
             BirthDate = dto.BirthDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
         };
     }

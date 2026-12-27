@@ -16,8 +16,6 @@ internal sealed record RpcFailure(StatusCode Code, string Message, string? Trace
                 return new RpcFailure(StatusCode.InvalidArgument, exception.Message);
             case PersonNotFoundException:
                 return new RpcFailure(StatusCode.NotFound, exception.Message);
-            case DuplicateNationalCodeException:
-                return new RpcFailure(StatusCode.AlreadyExists, exception.Message);
             case ConcurrentChangeException:
                 return new RpcFailure(StatusCode.Aborted, exception.Message);
             case StoreUnavailableException:

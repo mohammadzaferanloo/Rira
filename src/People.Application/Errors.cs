@@ -13,9 +13,6 @@ public sealed class InvalidRequestException(string message) : Exception(message)
 
 public sealed class PersonNotFoundException() : Exception("Person not found.");
 
-public sealed class DuplicateNationalCodeException(Exception cause)
-    : Exception("national_code is already registered.", cause);
-
 public sealed class ConcurrentChangeException(Exception cause)
     : Exception("Person changed during this operation. Reload and retry.", cause);
 

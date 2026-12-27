@@ -18,19 +18,11 @@ namespace People.Infrastructure.Migrations
                     [Id] bigint NOT NULL IDENTITY,
                     [FirstName] nvarchar(100) NOT NULL,
                     [LastName] nvarchar(100) NOT NULL,
-                    [NationalCode] char(10) NOT NULL,
                     [BirthDate] date NOT NULL,
                     [RowVersion] rowversion NOT NULL,
                     CONSTRAINT [PK_People] PRIMARY KEY ([Id])
                 );
                 """);
-
-            migrationBuilder.CreateIndex(
-                name: "IX_People_NationalCode",
-                schema: "dbo",
-                table: "People",
-                column: "NationalCode",
-                unique: true);
         }
 
         /// <inheritdoc />

@@ -45,10 +45,6 @@ namespace People.Infrastructure.Migrations
                 .HasMaxLength(100)
                 .HasColumnType("nvarchar(100)");
 
-            person.Property<string>("NationalCode")
-                .IsRequired()
-                .HasColumnType("char(10)");
-
             person.Property<byte[]>("RowVersion")
                 .IsConcurrencyToken()
                 .IsRequired()
@@ -56,9 +52,6 @@ namespace People.Infrastructure.Migrations
                 .HasColumnType("rowversion");
 
             person.HasKey("Id");
-
-            person.HasIndex("NationalCode")
-                .IsUnique();
 
             person.ToTable("People", "dbo");
 #pragma warning restore 612, 618
