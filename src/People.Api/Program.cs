@@ -7,7 +7,10 @@ namespace People.Api;
 
 public static class Program
 {
-    public static Task Main(string[] args) => BuildApp(args).RunAsync();
+    public static Task Main(string[] args)
+    {
+        return BuildApp(args).RunAsync();
+    }
 
     public static WebApplication BuildApp(string[] args)
     {
@@ -16,8 +19,7 @@ public static class Program
             Args = args,
             ApplicationName = typeof(Program).Assembly.GetName().Name
         });
-        builder.WebHost.ConfigureKestrel(server =>
-            server.ConfigureEndpointDefaults(endpoint => endpoint.Protocols = HttpProtocols.Http2));
+        builder.WebHost.ConfigureKestrel(ConfigureServer);
 
         var connectionString = builder.Configuration.GetConnectionString("People")
             ?? throw new InvalidOperationException("Missing connection string 'People'.");
@@ -38,5 +40,15 @@ public static class Program
         app.MapControllers();
         app.MapGrpcService<PeopleEndpoint>();
         return app;
+    }
+
+    private static void ConfigureServer(KestrelServerOptions server)
+    {
+        server.ConfigureEndpointDefaults(UseHttp2);
+    }
+
+    private static void UseHttp2(ListenOptions endpoint)
+    {
+        endpoint.Protocols = HttpProtocols.Http2;
     }
 }

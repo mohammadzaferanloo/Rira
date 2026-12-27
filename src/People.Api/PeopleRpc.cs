@@ -31,8 +31,11 @@ public sealed class PeopleRpc(CreatePersonHandler create, UpdatePersonHandler up
         return new Empty();
     }
 
-    public async Task<Person> GetAsync(GetPersonRequest request, CancellationToken token) =>
-        ToMessage(await get.HandleAsync(new GetPersonQuery(request.Id), token));
+    public async Task<Person> GetAsync(GetPersonRequest request, CancellationToken token)
+    {
+        var query = new GetPersonQuery(request.Id);
+        return ToMessage(await get.HandleAsync(query, token));
+    }
 
     public async Task<ListPeopleResponse> ListAsync(ListPeopleRequest request, CancellationToken token)
     {
@@ -50,12 +53,15 @@ public sealed class PeopleRpc(CreatePersonHandler create, UpdatePersonHandler up
         return date;
     }
 
-    private static Person ToMessage(PersonDto dto) => new()
+    private static Person ToMessage(PersonDto dto)
     {
-        Id = dto.Id,
-        FirstName = dto.FirstName,
-        LastName = dto.LastName,
-        NationalCode = dto.NationalCode,
-        BirthDate = dto.BirthDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-    };
+        return new Person
+        {
+            Id = dto.Id,
+            FirstName = dto.FirstName,
+            LastName = dto.LastName,
+            NationalCode = dto.NationalCode,
+            BirthDate = dto.BirthDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        };
+    }
 }

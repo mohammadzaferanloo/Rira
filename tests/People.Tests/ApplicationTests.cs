@@ -15,8 +15,12 @@ public sealed class ApplicationTests
         var handler = new CreatePersonHandler(repository, new FixedClock());
         var tomorrow = new CreatePersonCommand("Sara", "Ahmadi", "0123456789", new DateOnly(2000, 3, 1));
 
-        await Assert.ThrowsAsync<DomainValidationException>(() =>
-            handler.HandleAsync(tomorrow, CancellationToken.None));
+        Task CreateWithFutureBirthDateAsync()
+        {
+            return handler.HandleAsync(tomorrow, CancellationToken.None);
+        }
+
+        await Assert.ThrowsAsync<DomainValidationException>(CreateWithFutureBirthDateAsync);
         Assert.Null(repository.Added);
         Assert.Equal(0, repository.Saves);
 
@@ -46,7 +50,10 @@ public sealed class ApplicationTests
 
     private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => new(2000, 2, 29, 23, 59, 59, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow()
+        {
+            return new DateTimeOffset(2000, 2, 29, 23, 59, 59, TimeSpan.Zero);
+        }
     }
 
     private sealed class RecordingRepository : IPersonRepository
@@ -54,7 +61,10 @@ public sealed class ApplicationTests
         public Person? Added { get; private set; }
         public int Saves { get; private set; }
 
-        public void Add(Person person) => Added = person;
+        public void Add(Person person)
+        {
+            Added = person;
+        }
 
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {
@@ -62,8 +72,15 @@ public sealed class ApplicationTests
             return Task.CompletedTask;
         }
 
-        public Task<Person?> FindAsync(long id, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public void Remove(Person person) => throw new NotSupportedException();
+        public Task<Person?> FindAsync(long id, CancellationToken cancellationToken)
+        {
+            throw new NotSupportedException();
+        }
+
+        public void Remove(Person person)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class PageReader(int available) : IPeopleReader
@@ -73,12 +90,20 @@ public sealed class ApplicationTests
         public Task<IReadOnlyList<PersonDto>> ListAsync(long afterId, int limit, CancellationToken cancellationToken)
         {
             RequestedLimit = limit;
-            var rows = Enumerable.Range(1, Math.Min(available, limit))
-                .Select(i => new PersonDto(afterId + 2 * i, "Sara", "Ahmadi", $"{i:D10}", new DateOnly(2000, 2, 29)))
-                .ToArray();
+            var rows = new PersonDto[Math.Min(available, limit)];
+            for (int i = 0; i < rows.Length; i++)
+            {
+                int number = i + 1;
+                long id = afterId + 2 * number;
+                rows[i] = new PersonDto(id, "Sara", "Ahmadi", $"{number:D10}", new DateOnly(2000, 2, 29));
+            }
+
             return Task.FromResult<IReadOnlyList<PersonDto>>(rows);
         }
 
-        public Task<PersonDto?> GetAsync(long id, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<PersonDto?> GetAsync(long id, CancellationToken cancellationToken)
+        {
+            throw new NotSupportedException();
+        }
     }
 }

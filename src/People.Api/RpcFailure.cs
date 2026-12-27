@@ -7,15 +7,25 @@ namespace People.Api;
 
 internal sealed record RpcFailure(StatusCode Code, string Message, string? TraceId = null)
 {
-    public static RpcFailure From(Exception exception, ILogger logger) => exception switch
+    public static RpcFailure From(Exception exception, ILogger logger)
     {
-        DomainValidationException or InvalidRequestException => new(StatusCode.InvalidArgument, exception.Message),
-        PersonNotFoundException => new(StatusCode.NotFound, exception.Message),
-        DuplicateNationalCodeException => new(StatusCode.AlreadyExists, exception.Message),
-        ConcurrentChangeException => new(StatusCode.Aborted, exception.Message),
-        StoreUnavailableException => new(StatusCode.Unavailable, exception.Message),
-        _ => Unexpected(exception, logger)
-    };
+        switch (exception)
+        {
+            case DomainValidationException:
+            case InvalidRequestException:
+                return new RpcFailure(StatusCode.InvalidArgument, exception.Message);
+            case PersonNotFoundException:
+                return new RpcFailure(StatusCode.NotFound, exception.Message);
+            case DuplicateNationalCodeException:
+                return new RpcFailure(StatusCode.AlreadyExists, exception.Message);
+            case ConcurrentChangeException:
+                return new RpcFailure(StatusCode.Aborted, exception.Message);
+            case StoreUnavailableException:
+                return new RpcFailure(StatusCode.Unavailable, exception.Message);
+            default:
+                return Unexpected(exception, logger);
+        }
+    }
 
     private static RpcFailure Unexpected(Exception exception, ILogger logger)
     {

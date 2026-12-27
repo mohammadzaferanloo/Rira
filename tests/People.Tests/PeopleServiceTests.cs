@@ -36,7 +36,10 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
         _client = new PeopleService.PeopleServiceClient(_channel);
     }
 
-    public Task DisposeAsync() => StopServerAsync();
+    public Task DisposeAsync()
+    {
+        return StopServerAsync();
+    }
 
     private async Task StopServerAsync()
     {
@@ -205,8 +208,13 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
 
         var latest = await _client.UpdateAsync(Replacement(created.Id, "9876543210"));
         stale.Update("Old", "Name", "1111111111", new DateOnly(1990, 1, 1), new DateOnly(2020, 1, 1));
-        await Assert.ThrowsAsync<ConcurrentChangeException>(() => repository.SaveChangesAsync(CancellationToken.None));
 
+        Task SaveStaleChangesAsync()
+        {
+            return repository.SaveChangesAsync(CancellationToken.None);
+        }
+
+        await Assert.ThrowsAsync<ConcurrentChangeException>(SaveStaleChangesAsync);
         Assert.Equal(latest, await _client.GetAsync(new GetPersonRequest { Id = created.Id }));
     }
 
@@ -322,12 +330,15 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
         }
     }
 
-    private HttpClient CreateControllerClient() => new()
+    private HttpClient CreateControllerClient()
     {
-        BaseAddress = new Uri(new Uri(_app.Urls.Single()), "/rpc/people/"),
-        DefaultRequestVersion = HttpVersion.Version20,
-        DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact
-    };
+        return new HttpClient
+        {
+            BaseAddress = new Uri(new Uri(_app.Urls.Single()), "/rpc/people/"),
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact
+        };
+    }
 
     private static async Task<T> PostAsync<T>(HttpClient http, string action, byte[] payload,
         MessageParser<T> parser, HttpStatusCode expected = HttpStatusCode.OK) where T : IMessage<T>
@@ -340,26 +351,37 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
         return parser.ParseFrom(await response.Content.ReadAsByteArrayAsync());
     }
 
-    private static CreatePersonRequest NewPerson(string code = "0123456789") => new()
+    private static CreatePersonRequest NewPerson(string code = "0123456789")
     {
-        FirstName = "سارا",
-        LastName = "احمدی",
-        NationalCode = code,
-        BirthDate = "2000-02-29"
-    };
+        return new CreatePersonRequest
+        {
+            FirstName = "سارا",
+            LastName = "احمدی",
+            NationalCode = code,
+            BirthDate = "2000-02-29"
+        };
+    }
 
-    private static UpdatePersonRequest Replacement(long id, string code) => new()
+    private static UpdatePersonRequest Replacement(long id, string code)
     {
-        Id = id,
-        FirstName = "علی",
-        LastName = "کریمی",
-        NationalCode = code,
-        BirthDate = "1995-07-01"
-    };
+        return new UpdatePersonRequest
+        {
+            Id = id,
+            FirstName = "علی",
+            LastName = "کریمی",
+            NationalCode = code,
+            BirthDate = "1995-07-01"
+        };
+    }
 
     private static async Task<RpcException> AssertErrorAsync<T>(StatusCode expected, AsyncUnaryCall<T> call)
     {
-        var error = await Assert.ThrowsAsync<RpcException>(() => call.ResponseAsync);
+        Task ReadResponseAsync()
+        {
+            return call.ResponseAsync;
+        }
+
+        var error = await Assert.ThrowsAsync<RpcException>(ReadResponseAsync);
         Assert.Equal(expected, error.StatusCode);
         return error;
     }

@@ -22,44 +22,42 @@ namespace People.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("People.Domain.Person", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
+            var person = modelBuilder.Entity("People.Domain.Person");
+            person.Property<long>("Id")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("bigint");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+            SqlServerPropertyBuilderExtensions.UseIdentityColumn(person.Property<long>("Id"));
 
-                    b.Property<DateOnly>("BirthDate")
-                        .HasColumnType("date");
+            person.Property<DateOnly>("BirthDate")
+                .HasColumnType("date");
 
-                    b.Property<string>("FirstName")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
+            person.Property<string>("FirstName")
+                .IsRequired()
+                .HasMaxLength(100)
+                .HasColumnType("nvarchar(100)");
 
-                    b.Property<string>("LastName")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
+            person.Property<string>("LastName")
+                .IsRequired()
+                .HasMaxLength(100)
+                .HasColumnType("nvarchar(100)");
 
-                    b.Property<string>("NationalCode")
-                        .IsRequired()
-                        .HasColumnType("char(10)");
+            person.Property<string>("NationalCode")
+                .IsRequired()
+                .HasColumnType("char(10)");
 
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion");
+            person.Property<byte[]>("RowVersion")
+                .IsConcurrencyToken()
+                .IsRequired()
+                .ValueGeneratedOnAddOrUpdate()
+                .HasColumnType("rowversion");
 
-                    b.HasKey("Id");
+            person.HasKey("Id");
 
-                    b.HasIndex("NationalCode")
-                        .IsUnique();
+            person.HasIndex("NationalCode")
+                .IsUnique();
 
-                    b.ToTable("People", "dbo");
-                });
+            person.ToTable("People", "dbo");
 #pragma warning restore 612, 618
         }
     }

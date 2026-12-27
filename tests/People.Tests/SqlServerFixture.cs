@@ -11,9 +11,18 @@ public sealed class SqlServerFixture : IAsyncLifetime
     private readonly string _name = $"RiraTests_{Guid.NewGuid():N}";
     private bool _created;
 
-    internal static string? SkipReason => OperatingSystem.IsWindows() || !string.IsNullOrWhiteSpace(ConfiguredServer)
-        ? null
-        : "Set RIRA_TEST_SQLSERVER to run the SQL Server integration tests.";
+    internal static string? SkipReason
+    {
+        get
+        {
+            if (OperatingSystem.IsWindows() || !string.IsNullOrWhiteSpace(ConfiguredServer))
+            {
+                return null;
+            }
+
+            return "Set RIRA_TEST_SQLSERVER to run the SQL Server integration tests.";
+        }
+    }
 
     public string ConnectionString { get; private set; } = null!;
 
@@ -70,10 +79,16 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
 public sealed class SqlServerFactAttribute : FactAttribute
 {
-    public SqlServerFactAttribute() => Skip = SqlServerFixture.SkipReason;
+    public SqlServerFactAttribute()
+    {
+        Skip = SqlServerFixture.SkipReason;
+    }
 }
 
 public sealed class SqlServerTheoryAttribute : TheoryAttribute
 {
-    public SqlServerTheoryAttribute() => Skip = SqlServerFixture.SkipReason;
+    public SqlServerTheoryAttribute()
+    {
+        Skip = SqlServerFixture.SkipReason;
+    }
 }

@@ -4,7 +4,20 @@ public sealed record NationalCode
 {
     public string Value { get; }
 
-    private NationalCode(string value) => Value = value;
+    private NationalCode(string value)
+    {
+        Value = value;
+    }
+
+    public static explicit operator string(NationalCode code)
+    {
+        return code.Value;
+    }
+
+    public static explicit operator NationalCode(string value)
+    {
+        return Parse(value);
+    }
 
     public static NationalCode Parse(string value)
     {
@@ -16,13 +29,19 @@ public sealed record NationalCode
         var digits = code.ToCharArray();
         for (var i = 0; i < digits.Length; i++)
         {
-            digits[i] = digits[i] switch
+            char digit = digits[i];
+            if (digit >= '۰' && digit <= '۹')
             {
-                >= '0' and <= '9' => digits[i],
-                >= '۰' and <= '۹' => (char)('0' + digits[i] - '۰'),
-                >= '٠' and <= '٩' => (char)('0' + digits[i] - '٠'),
-                _ => throw new DomainValidationException(message)
-            };
+                digits[i] = (char)('0' + digit - '۰');
+            }
+            else if (digit >= '٠' && digit <= '٩')
+            {
+                digits[i] = (char)('0' + digit - '٠');
+            }
+            else if (!char.IsAsciiDigit(digit))
+            {
+                throw new DomainValidationException(message);
+            }
         }
 
         return new NationalCode(new string(digits));

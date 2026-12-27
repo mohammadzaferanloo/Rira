@@ -12,9 +12,9 @@ public sealed class ArchitectureTests
     [InlineData(typeof(IPersonRepository))]
     public void CoreLayers_DoNotReferenceTransportOrStorage(Type marker)
     {
-        var references = marker.Assembly.GetReferencedAssemblies().Select(a => a.Name);
-        foreach (var name in references)
+        foreach (var reference in marker.Assembly.GetReferencedAssemblies())
         {
+            var name = reference.Name;
             bool standardLibrary = name is "System" or "netstandard" || name!.StartsWith("System.");
             bool domain = marker == typeof(IPersonRepository) && name == "People.Domain";
             Assert.True(standardLibrary || domain, $"Unexpected dependency {marker.Assembly.GetName().Name} -> {name}");
@@ -24,6 +24,9 @@ public sealed class ArchitectureTests
     [Fact]
     public void Infrastructure_DoesNotReferenceApi()
     {
-        Assert.DoesNotContain(typeof(PeopleDbContext).Assembly.GetReferencedAssemblies(), a => a.Name == "People.Api");
+        foreach (var reference in typeof(PeopleDbContext).Assembly.GetReferencedAssemblies())
+        {
+            Assert.NotEqual("People.Api", reference.Name);
+        }
     }
 }

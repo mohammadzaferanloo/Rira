@@ -8,7 +8,12 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddSqlServerPersistence(this IServiceCollection services, string connectionString)
     {
-        services.AddDbContext<PeopleDbContext>(options => options.UseSqlServer(connectionString));
+        void ConfigureDatabase(DbContextOptionsBuilder options)
+        {
+            options.UseSqlServer(connectionString);
+        }
+
+        services.AddDbContext<PeopleDbContext>(ConfigureDatabase);
         services.AddScoped<IPersonRepository, SqlPersonRepository>();
         services.AddScoped<IPeopleReader, SqlPeopleReader>();
         return services;

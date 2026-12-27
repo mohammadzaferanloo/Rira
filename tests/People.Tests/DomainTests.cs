@@ -19,6 +19,16 @@ public sealed class DomainTests
         Assert.NotEqual(expected, NationalCode.Parse("0012345679"));
     }
 
+    [Fact]
+    public void NationalCode_CastsPreserveNormalizedDigitsAndLeadingZeros()
+    {
+        var code = (NationalCode)" ۰۰١٢۳4۵۶٧8 ";
+        var storedValue = (string)code;
+
+        Assert.Equal("0012345678", storedValue);
+        Assert.Equal(code, (NationalCode)storedValue);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("123456789")]
@@ -27,7 +37,12 @@ public sealed class DomainTests
     [InlineData("123456789X")]
     public void NationalCode_RejectsInvalidInput(string value)
     {
-        var error = Assert.Throws<DomainValidationException>(() => NationalCode.Parse(value));
+        void ParseInvalidCode()
+        {
+            NationalCode.Parse(value);
+        }
+
+        var error = Assert.Throws<DomainValidationException>(ParseInvalidCode);
         Assert.Contains("national_code", error.Message);
     }
 
@@ -49,16 +64,24 @@ public sealed class DomainTests
     [InlineData("Sam", "", "last_name")]
     public void Create_IdentifiesInvalidNameField(string first, string last, string field)
     {
-        var error = Assert.Throws<DomainValidationException>(() =>
-            Person.Create(first, last, "0123456789", BirthDate, Today));
+        void CreateWithInvalidName()
+        {
+            Person.Create(first, last, "0123456789", BirthDate, Today);
+        }
+
+        var error = Assert.Throws<DomainValidationException>(CreateWithInvalidName);
         Assert.Contains(field, error.Message);
     }
 
     [Fact]
     public void Create_RejectsFutureBirthDate()
     {
-        var error = Assert.Throws<DomainValidationException>(() =>
-            Person.Create("Sam", "Doe", "0123456789", Today.AddDays(1), Today));
+        void CreateWithFutureBirthDate()
+        {
+            Person.Create("Sam", "Doe", "0123456789", Today.AddDays(1), Today);
+        }
+
+        var error = Assert.Throws<DomainValidationException>(CreateWithFutureBirthDate);
         Assert.Contains("birth_date", error.Message);
     }
 
@@ -66,9 +89,13 @@ public sealed class DomainTests
     public void InvalidUpdate_LeavesEveryFieldUnchanged()
     {
         var person = Person.Create("Sara", "Ahmadi", "0123456789", BirthDate, Today);
-        var error = Assert.Throws<DomainValidationException>(() =>
-            person.Update("New", "Name", "123456789X", Today, Today));
 
+        void UpdateWithInvalidCode()
+        {
+            person.Update("New", "Name", "123456789X", Today, Today);
+        }
+
+        var error = Assert.Throws<DomainValidationException>(UpdateWithInvalidCode);
         Assert.DoesNotContain("123456789X", error.Message);
         Assert.Equal("Sara", person.FirstName);
         Assert.Equal("Ahmadi", person.LastName);

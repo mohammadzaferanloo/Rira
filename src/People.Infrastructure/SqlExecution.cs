@@ -6,11 +6,11 @@ namespace People.Infrastructure;
 
 internal static class SqlExecution
 {
-    public static async Task<T> RunAsync<T>(Func<Task<T>> execute)
+    public static async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> execute, CancellationToken cancellationToken)
     {
         try
         {
-            return await execute();
+            return await execute(cancellationToken);
         }
         catch (DbUpdateConcurrencyException ex)
         {

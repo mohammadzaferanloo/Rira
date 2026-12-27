@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using People.Application;
 using People.Domain;
@@ -7,20 +6,31 @@ namespace People.Infrastructure;
 
 internal sealed class SqlPeopleReader(PeopleDbContext db) : IPeopleReader
 {
-    private static readonly Expression<Func<Person, PersonDto>> Project =
-        p => new PersonDto(p.Id, p.FirstName, p.LastName, p.NationalCode.Value, p.BirthDate);
+    public Task<PersonDto?> GetAsync(long id, CancellationToken cancellationToken)
+    {
+        var query = from person in db.People.AsNoTracking()
+                    where person.Id == id
+                    select person;
 
-    public Task<PersonDto?> GetAsync(long id, CancellationToken cancellationToken) =>
-        SqlExecution.RunAsync(() => db.People.AsNoTracking()
-            .Where(p => p.Id == id)
-            .Select(Project)
-            .SingleOrDefaultAsync(cancellationToken));
+        var result = Project(query);
+        return SqlExecution.RunAsync(result.SingleOrDefaultAsync, cancellationToken);
+    }
 
-    public async Task<IReadOnlyList<PersonDto>> ListAsync(long afterId, int limit, CancellationToken cancellationToken) =>
-        await SqlExecution.RunAsync(() => db.People.AsNoTracking()
-            .Where(p => p.Id > afterId)
-            .OrderBy(p => p.Id)
-            .Take(limit)
-            .Select(Project)
-            .ToListAsync(cancellationToken));
+    public async Task<IReadOnlyList<PersonDto>> ListAsync(long afterId, int limit, CancellationToken cancellationToken)
+    {
+        var query = from person in db.People.AsNoTracking()
+                    where person.Id > afterId
+                    orderby person.Id
+                    select person;
+
+        var page = Project(query.Take(limit));
+        return await SqlExecution.RunAsync(page.ToListAsync, cancellationToken);
+    }
+
+    private static IQueryable<PersonDto> Project(IQueryable<Person> people)
+    {
+        return from person in people
+               select new PersonDto(person.Id, person.FirstName, person.LastName,
+                   person.NationalCode.Value, person.BirthDate);
+    }
 }
