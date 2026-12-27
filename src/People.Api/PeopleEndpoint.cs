@@ -8,35 +8,38 @@ internal sealed class PeopleEndpoint(PeopleRpc people, ILogger<PeopleEndpoint> l
 {
     public override Task<Person> Create(CreatePersonRequest request, ServerCallContext context)
     {
-        return Call(context, token => people.CreateAsync(request, token));
+        return Call(request, context, people.CreateAsync);
     }
 
     public override Task<Person> Get(GetPersonRequest request, ServerCallContext context)
     {
-        return Call(context, token => people.GetAsync(request, token));
+        return Call(request, context, people.GetAsync);
     }
 
     public override Task<ListPeopleResponse> List(ListPeopleRequest request, ServerCallContext context)
     {
-        return Call(context, token => people.ListAsync(request, token));
+        return Call(request, context, people.ListAsync);
     }
 
     public override Task<Person> Update(UpdatePersonRequest request, ServerCallContext context)
     {
-        return Call(context, token => people.UpdateAsync(request, token));
+        return Call(request, context, people.UpdateAsync);
     }
 
     public override Task<Empty> Delete(DeletePersonRequest request, ServerCallContext context)
     {
-        return Call(context, token => people.DeleteAsync(request, token));
+        return Call(request, context, people.DeleteAsync);
     }
 
-    private async Task<T> Call<T>(ServerCallContext context, Func<CancellationToken, Task<T>> operation)
+    private async Task<TResponse> Call<TRequest, TResponse>(
+        TRequest request,
+        ServerCallContext context,
+        Func<TRequest, CancellationToken, Task<TResponse>> operation)
     {
         try
         {
             context.CancellationToken.ThrowIfCancellationRequested();
-            return await operation(context.CancellationToken);
+            return await operation(request, context.CancellationToken);
         }
         catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
         {
