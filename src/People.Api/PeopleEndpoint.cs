@@ -6,20 +6,30 @@ namespace People.Api;
 
 internal sealed class PeopleEndpoint(PeopleRpc people, ILogger<PeopleEndpoint> logger) : PeopleService.PeopleServiceBase
 {
-    public override Task<Person> Create(CreatePersonRequest request, ServerCallContext context) =>
-        Call(context, token => people.CreateAsync(request, token));
+    public override Task<Person> Create(CreatePersonRequest request, ServerCallContext context)
+    {
+        return Call(context, token => people.CreateAsync(request, token));
+    }
 
-    public override Task<Person> Get(GetPersonRequest request, ServerCallContext context) =>
-        Call(context, token => people.GetAsync(request, token));
+    public override Task<Person> Get(GetPersonRequest request, ServerCallContext context)
+    {
+        return Call(context, token => people.GetAsync(request, token));
+    }
 
-    public override Task<ListPeopleResponse> List(ListPeopleRequest request, ServerCallContext context) =>
-        Call(context, token => people.ListAsync(request, token));
+    public override Task<ListPeopleResponse> List(ListPeopleRequest request, ServerCallContext context)
+    {
+        return Call(context, token => people.ListAsync(request, token));
+    }
 
-    public override Task<Person> Update(UpdatePersonRequest request, ServerCallContext context) =>
-        Call(context, token => people.UpdateAsync(request, token));
+    public override Task<Person> Update(UpdatePersonRequest request, ServerCallContext context)
+    {
+        return Call(context, token => people.UpdateAsync(request, token));
+    }
 
-    public override Task<Empty> Delete(DeletePersonRequest request, ServerCallContext context) =>
-        Call(context, token => people.DeleteAsync(request, token));
+    public override Task<Empty> Delete(DeletePersonRequest request, ServerCallContext context)
+    {
+        return Call(context, token => people.DeleteAsync(request, token));
+    }
 
     private async Task<T> Call<T>(ServerCallContext context, Func<CancellationToken, Task<T>> operation)
     {
