@@ -3,6 +3,7 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using People.Infrastructure;
 
@@ -58,7 +59,21 @@ namespace People.Infrastructure.Migrations
                 .IsUnique();
 
             person.ToTable("People", "dbo");
+
+            person.SplitToTable("PersonNationalCodes", "dbo", ConfigureNationalCodes);
+
+            person.HasOne("People.Domain.Person", null)
+                .WithOne()
+                .HasForeignKey("People.Domain.Person", "Id")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
 #pragma warning restore 612, 618
+        }
+
+        private static void ConfigureNationalCodes(SplitTableBuilder table)
+        {
+            table.Property("Id").HasColumnName("PersonId");
+            table.Property("NationalCode");
         }
     }
 }

@@ -13,7 +13,7 @@ dotnet restore Rira.slnx
 dotnet run --project src/People.Api --configuration Release --no-launch-profile
 ```
 
-سرویس روی `127.0.0.1:50051` گوش می‌دهد. اولین اجرا در صورت داشتن مجوز لازم، دیتابیس `RiraPeople` و جدول `dbo.People` را با [مهاجرت‌ها](src/People.Infrastructure/Migrations) ایجاد می‌کند. انتقال داده‌های قدیمی از SQLite در این مهاجرت انجام نمی‌شود.
+سرویس روی `127.0.0.1:50051` گوش می‌دهد. اولین اجرا در صورت داشتن مجوز لازم، دیتابیس `RiraPeople` و جدول‌های `dbo.People` و `dbo.PersonNationalCodes` را با [مهاجرت‌ها](src/People.Infrastructure/Migrations) ایجاد می‌کند. انتقال داده‌های قدیمی از SQLite در این مهاجرت انجام نمی‌شود.
 
 برای استفاده از نمونهٔ محلی SQL Server با حساب ویندوز، پیش از اجرا در PowerShell متغیر زیر را تنظیم کنید.
 
@@ -24,6 +24,8 @@ $env:ConnectionStrings__People = 'Server=localhost;Database=RiraPeople;Integrate
 در سیستم‌های دیگر، `ConnectionStrings__People` را با رشتهٔ اتصال همان سرور از طریق تنظیمات محیط یا مخزن اسرار تأمین کنید. تنظیم اعتماد به گواهی محلی صرفاً برای توسعه است.
 
 ### مدیریت مهاجرت در استقرار
+
+[مهاجرت جداسازی کد ملی](src/People.Infrastructure/Migrations/20261227175604_MoveNationalCodeOutOfPeople.cs) ابتدا کدهای قبلی را همراه با شناسهٔ هر شخص به `dbo.PersonNationalCodes` منتقل می‌کند و سپس ستون `NationalCode` را از `dbo.People` حذف می‌کند. پیش از ارتقا، نسخهٔ قبلی سرویس را متوقف کنید چون به ستون قدیمی وابسته است. [آزمون مهاجرت](tests/People.Tests/NationalCodeMigrationTests.cs) حفظ داده‌ها در ارتقا و بازگشت را بررسی می‌کند.
 
 برای استقرار کنترل‌شده، ابتدا اسکریپت زیر را تولید و بررسی کنید، آن را به کمک حساب مجاز روی پایگاه هدف اجرا کنید و برنامه را با `Database__ApplyMigrations=false` راه‌اندازی کنید. در این حالت حساب برنامه نیازی به اجرای مهاجرت در شروع کار ندارد.
 
@@ -139,7 +141,7 @@ grpcurl -plaintext -import-path src/People.Api/Protos -proto people.proto -d '{"
 - **ویرایش** هر چهار فیلد قابل تغییر را با هم جایگزین می‌کند. ستون `rowversion` تغییر هم‌زمان یک ردیف بین بارگذاری و ذخیرهٔ همان فرمان را تشخیص می‌دهد. نسخه در پیام کلاینت وجود ندارد، بنابراین قدیمی بودن داده‌ای که پیش از شروع درخواست ویرایش در کلاینت بوده قابل تشخیص نیست.
 - **فهرست** به ترتیب صعودی شناسه است. اندازهٔ صفحه پیش‌فرض ۲۰ و سقف آن ۱۰۰ است. برای ادامه، مقدار `nextAfterId` را در `afterId` بفرستید. صفر یا نبود این فیلد در خروجی JSON یعنی صفحهٔ دیگری وجود ندارد.
 
-[نگاشت جدول](src/People.Infrastructure/PeopleDbContext.cs) برای نام‌ها از `nvarchar(100)`، برای کد ملی از `char(10)` و برای تاریخ تولد از `date` استفاده می‌کند. نمایهٔ یکتا روی کد ملی نرمال‌شده باعث می‌شود از بین درخواست‌های هم‌زمان با کد یکسان، تنها یکی ثبت شود.
+در [نگاشت EF Core](src/People.Infrastructure/PeopleDbContext.cs)، هر `Person` با `SplitToTable` در دو جدول ذخیره می‌شود. `People` شامل شناسه، نام، نام خانوادگی، تاریخ تولد و `RowVersion` است. در `PersonNationalCodes`، ستون `PersonId` هم کلید اصلی و هم کلید خارجی به `People.Id` است. ستون `NationalCode` از نوع `char(10)` است و نمایهٔ یکتا دارد. با حذف شخص، رکورد کد ملی او هم حذف می‌شود. هنگام تغییر کد ملی، [مخزن](src/People.Infrastructure/SqlPersonRepository.cs) کل شخص را در یک تراکنش ذخیره می‌کند تا کنترل هم‌زمانی با `RowVersion` برقرار بماند.
 
 ## در صورت خطا چه کنیم؟
 

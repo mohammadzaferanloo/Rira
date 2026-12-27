@@ -219,6 +219,35 @@ public sealed class PeopleServiceTests(SqlServerFixture database) : IClassFixtur
     }
 
     [SqlServerFact]
+    public async Task NationalCodeOnlyUpdate_RejectsAStaleNationalCodeChange()
+    {
+        var created = await _client.CreateAsync(NewPerson());
+        await using var scope = _app.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IPersonRepository>();
+        var stale = await repository.FindAsync(created.Id, CancellationToken.None);
+        Assert.NotNull(stale);
+
+        var latest = await _client.UpdateAsync(new UpdatePersonRequest
+        {
+            Id = created.Id,
+            FirstName = created.FirstName,
+            LastName = created.LastName,
+            BirthDate = created.BirthDate,
+            NationalCode = "9876543210"
+        });
+        Assert.Equal("9876543210", latest.NationalCode);
+        stale.Update(stale.FirstName, stale.LastName, "1111111111", stale.BirthDate, new DateOnly(2025, 1, 1));
+
+        Task SaveStaleCodeAsync()
+        {
+            return repository.SaveChangesAsync(CancellationToken.None);
+        }
+
+        await Assert.ThrowsAsync<ConcurrentChangeException>(SaveStaleCodeAsync);
+        Assert.Equal(latest, await _client.GetAsync(new GetPersonRequest { Id = created.Id }));
+    }
+
+    [SqlServerFact]
     public async Task CreatedPerson_SurvivesServerRestart()
     {
         var created = await _client.CreateAsync(NewPerson());
