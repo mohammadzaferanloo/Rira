@@ -20,14 +20,13 @@ public static class Demo
         {
             FirstName = "Sara",
             LastName = "Ahmadi",
-            NationalCode = "0123456789",
             BirthDate = "2000-02-29"
         }, Person.Parser);
         Console.WriteLine($"1. Create   ID = {person.Id}");
 
         var key = new PersonId { Id = person.Id };
         var found = await Send(client, "Get", key, Person.Parser);
-        Console.WriteLine($"2. Get      {found.FirstName} {found.LastName}, {found.NationalCode}, {found.BirthDate}");
+        Console.WriteLine($"2. Get      {found.FirstName} {found.LastName}, {found.BirthDate}");
 
         found.LastName = "Karimi";
         var updated = await Send(client, "Update", found, Person.Parser);

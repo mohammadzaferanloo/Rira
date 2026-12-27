@@ -18,9 +18,9 @@ public class PeopleService
                 throw Error(StatusCode.InvalidArgument, "Leave id empty when creating a person.");
 
             Validate(person);
-            person.Id = _nextId++;
-            _people.Add(person);
-            return person;
+            var created = CopyFields(person, _nextId++);
+            _people.Add(created);
+            return created;
         }
     }
 
@@ -49,8 +49,9 @@ public class PeopleService
         {
             int index = FindIndex(person.Id);
             Validate(person);
-            _people[index] = person;
-            return person;
+            var updated = CopyFields(person, person.Id);
+            _people[index] = updated;
+            return updated;
         }
     }
 
@@ -69,27 +70,35 @@ public class PeopleService
         if (id <= 0)
             throw Error(StatusCode.InvalidArgument, "Id must be positive.");
 
-        int index = _people.FindIndex(p => p.Id == id);
-        if (index == -1)
-            throw Error(StatusCode.NotFound, "Person not found.");
+        for (int index = 0; index < _people.Count; index++)
+        {
+            if (_people[index].Id == id)
+                return index;
+        }
 
-        return index;
+        throw Error(StatusCode.NotFound, "Person not found.");
     }
 
-    private void Validate(Person person)
+    private static void Validate(Person person)
     {
         if (string.IsNullOrWhiteSpace(person.FirstName) || string.IsNullOrWhiteSpace(person.LastName))
             throw Error(StatusCode.InvalidArgument, "First and last names are required.");
 
-        if (person.NationalCode.Length != 10 || !person.NationalCode.All(char.IsAsciiDigit))
-            throw Error(StatusCode.InvalidArgument, "National code must have 10 digits (0-9).");
-
         if (!DateOnly.TryParseExact(person.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var date) || date > DateOnly.FromDateTime(DateTime.UtcNow))
             throw Error(StatusCode.InvalidArgument, "Enter a valid birth date (YYYY-MM-DD).");
+    }
 
-        if (_people.Any(p => p.NationalCode == person.NationalCode && p.Id != person.Id))
-            throw Error(StatusCode.AlreadyExists, "National code already exists.");
+    // Rebuild the message so unknown fields from older clients are never stored or returned.
+    private static Person CopyFields(Person person, int id)
+    {
+        return new Person
+        {
+            Id = id,
+            FirstName = person.FirstName,
+            LastName = person.LastName,
+            BirthDate = person.BirthDate
+        };
     }
 
     private static RpcException Error(StatusCode code, string message)

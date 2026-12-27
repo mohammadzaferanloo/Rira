@@ -13,19 +13,34 @@ namespace SimpleCrud.Controllers;
 public sealed class PeopleController(PeopleService people) : ControllerBase
 {
     [HttpPost]
-    public Task<IActionResult> Create() => Call(Person.Parser, people.Create);
+    public Task<IActionResult> Create()
+    {
+        return Call(Person.Parser, people.Create);
+    }
 
     [HttpPost]
-    public Task<IActionResult> Get() => Call(PersonId.Parser, people.Get);
+    public Task<IActionResult> Get()
+    {
+        return Call(PersonId.Parser, people.Get);
+    }
 
     [HttpPost]
-    public Task<IActionResult> List() => Call(EmptyMessage.Parser, people.List);
+    public Task<IActionResult> List()
+    {
+        return Call(EmptyMessage.Parser, people.List);
+    }
 
     [HttpPost]
-    public Task<IActionResult> Update() => Call(Person.Parser, people.Update);
+    public Task<IActionResult> Update()
+    {
+        return Call(Person.Parser, people.Update);
+    }
 
     [HttpPost]
-    public Task<IActionResult> Delete() => Call(PersonId.Parser, people.Delete);
+    public Task<IActionResult> Delete()
+    {
+        return Call(PersonId.Parser, people.Delete);
+    }
 
     private async Task<IActionResult> Call<T>(MessageParser<T> parser, Func<T, IMessage> operation)
         where T : IMessage<T>
@@ -46,14 +61,15 @@ public sealed class PeopleController(PeopleService people) : ControllerBase
         }
         catch (RpcException ex)
         {
-            int status = ex.StatusCode switch
+            switch (ex.StatusCode)
             {
-                RpcCode.InvalidArgument => 400,
-                RpcCode.NotFound => 404,
-                RpcCode.AlreadyExists => 409,
-                _ => 500
-            };
-            return Failure(status, ex.StatusCode, ex.Status.Detail);
+                case RpcCode.InvalidArgument:
+                    return Failure(400, ex.StatusCode, ex.Status.Detail);
+                case RpcCode.NotFound:
+                    return Failure(404, ex.StatusCode, ex.Status.Detail);
+                default:
+                    return Failure(500, ex.StatusCode, ex.Status.Detail);
+            }
         }
     }
 
